@@ -1,0 +1,34 @@
+import type { Pos, Wall } from '@fenco/engine';
+
+// The board is drawn from your chair: your edge is always at the bottom (coup's "the table is seen from your chair").
+// `turns` is how many quarter turns counter-clockwise bring the model to the view; your side index is exactly that.
+
+export function cellToView(p: Pos, size: number, turns: number): Pos {
+  let { x, y } = p;
+  for (let i = 0; i < ((turns % 4) + 4) % 4; i++) [x, y] = [y, size - 1 - x];
+  return { x, y };
+}
+
+export function cellToModel(p: Pos, size: number, turns: number): Pos {
+  return cellToView(p, size, 4 - (((turns % 4) + 4) % 4));
+}
+
+// Walls rotate about their centre crossing (x+1, y+1) on the (size+1)² grid of groove crossings, and swap orientation.
+export function wallToView(w: Wall, size: number, turns: number): Wall {
+  let { x, y, o } = w;
+  for (let i = 0; i < ((turns % 4) + 4) % 4; i++) {
+    [x, y] = [y, size - 2 - x];
+    o = o === 'h' ? 'v' : 'h';
+  }
+  return { x, y, o };
+}
+
+export function wallToModel(w: Wall, size: number, turns: number): Wall {
+  return wallToView(w, size, 4 - (((turns % 4) + 4) % 4));
+}
+
+/** The wall slot (in view coordinates) whose centre crossing is nearest to a point measured in cells. */
+export function nearestSlot(px: number, py: number, size: number, o: 'h' | 'v'): Wall {
+  const clamp = (v: number) => Math.min(size - 1, Math.max(1, Math.round(v)));
+  return { x: clamp(px) - 1, y: clamp(py) - 1, o };
+}

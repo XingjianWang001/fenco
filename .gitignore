@@ -1,0 +1,7 @@
+node_modules/
+dist/
+dist-toy/
+*.log
+.env
+.deploy-private.local.json
+.private-credits/

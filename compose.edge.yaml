@@ -1,0 +1,12 @@
+# Public release: the app joins edge's external edge-fenco network as fenco-app, which edge's sites/fenco.caddy proxies to.
+# edge creates the network; this project only refers to it, so starting or stopping fenco never touches it.
+services:
+  app:
+    networks:
+      default:
+      edge-fenco:
+        aliases: [fenco-app]
+
+networks:
+  edge-fenco:
+    external: true

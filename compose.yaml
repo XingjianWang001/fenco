@@ -1,0 +1,10 @@
+# The app alone. Private by default: only the server itself reaches 127.0.0.1:8790 (check it over an SSH tunnel).
+# Public: add compose.edge.yaml, which joins the edge project's network; 80/443 and certificates belong to edge.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8790:8790"
+    volumes:
+      - ./.private-credits:/app/.private-credits:ro

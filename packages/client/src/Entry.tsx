@@ -1,0 +1,153 @@
+import { useState } from 'react';
+import { DEFAULT_OPTIONS, isValidNickname, type Options } from '@fenco/shared';
+import { TOY } from './edition.ts';
+import type { Strings } from './i18n.ts';
+import { store, stored } from './socket.ts';
+
+interface EntryProps {
+  t: Strings;
+  linkCode: string | null;
+  actions: {
+    solo: (seats: number, options: Options) => void;
+    create: (name: string) => void;
+    quick: (name: string) => void;
+    join: (code: string, name: string) => void;
+  };
+}
+
+const SOLO_KEY = 'fenco_solo';
+const NAME_KEY = 'fenco_name';
+
+export function Segmented<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+  return (
+    <div className="field">
+      <span className="label" id={`seg-${label}`}>{label}</span>
+      <div className="segmented" role="radiogroup" aria-labelledby={`seg-${label}`}>
+        {options.map((o) => (
+          <button key={String(o.value)} type="button" role="radio" aria-checked={value === o.value} className={value === o.value ? 'on' : ''} onClick={() => onChange(o.value)}>
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Room codes arrive pasted, spaced, or inside a whole Invite Link: keep the six hex characters.
+export function cleanCode(raw: string): string {
+  const fromLink = raw.match(/room=([0-9a-f]{6})/i)?.[1];
+  return (fromLink ?? raw.replace(/[^0-9a-f]/gi, '')).slice(0, 6).toUpperCase();
+}
+
+export function Entry({ t, linkCode, actions }: EntryProps) {
+  const [view, setView] = useState<'menu' | 'solo' | 'multi'>(linkCode ? 'multi' : 'menu');
+  const saved = stored<{ seats: number; options: Options }>(SOLO_KEY);
+  const [seats, setSeats] = useState(saved?.seats ?? 2);
+  const [options, setOptions] = useState<Options>(saved?.options ?? DEFAULT_OPTIONS);
+  const [name, setName] = useState(stored<string>(NAME_KEY) ?? '');
+  const [code, setCode] = useState(linkCode ?? '');
+  const nameOk = TOY || isValidNickname(name);
+  const remember = () => !TOY && store(NAME_KEY, name.trim());
+
+  return (
+    <div className="entry">
+      <div className="masthead">
+        <h1 className="masthead-title">{t.title}</h1>
+        <p className="masthead-sub">{t.subtitle}</p>
+        <EntryMark />
+      </div>
+
+      {view === 'menu' && (
+        <div className="entry-form">
+          <button className="primary big" onClick={() => setView('solo')}>{t.solo}</button>
+          <button className="default big" onClick={() => setView('multi')}>{t.multi}</button>
+        </div>
+      )}
+
+      {view === 'solo' && (
+        <form className="entry-form" onSubmit={(e) => { e.preventDefault(); store(SOLO_KEY, { seats, options }); actions.solo(seats, options); }}>
+          <Segmented label={t.seats} value={seats} options={[2, 3, 4].map((n) => ({ value: n, label: String(n) }))} onChange={setSeats} />
+          {seats >= 3 && (
+            <Segmented label={t.mode} value={options.mode} options={[{ value: 'opposite', label: t.opposite }, { value: 'center', label: t.center }]} onChange={(mode) => setOptions({ ...options, mode })} />
+          )}
+          <Segmented label={t.pawns} value={options.pawns} options={[1, 2].map((n) => ({ value: n as 1 | 2, label: t.pawnCount(n) }))} onChange={(pawns) => setOptions({ ...options, pawns })} />
+          <button className="primary big" type="submit">{t.start}</button>
+          <button className="text" type="button" onClick={() => setView('menu')}>{t.back}</button>
+        </form>
+      )}
+
+      {view === 'multi' && (
+        <form
+          className="entry-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!nameOk) return;
+            remember();
+            if (code.length === 6) actions.join(code, name);
+            else actions.create(name);
+          }}
+        >
+          {!TOY && (
+            <label className="field">
+              <span className="label">{t.nickname}</span>
+              <input value={name} maxLength={40} autoComplete="nickname" onChange={(e) => setName(e.target.value)} autoFocus />
+            </label>
+          )}
+          {linkCode ? (
+            <>
+              <p className="join-line">{t.joinThisRoom} <strong className="code-inline">{linkCode}</strong></p>
+              <button className="primary big" type="submit" disabled={!nameOk}>{t.joinRoom}</button>
+            </>
+          ) : (
+            <>
+              <button className={code.length === 6 ? 'default big' : 'primary big'} type="button" disabled={!nameOk} onClick={() => { remember(); actions.create(name); }}>{t.createRoom}</button>
+              <button className="default big" type="button" disabled={!nameOk} onClick={() => { remember(); actions.quick(name); }}>{t.quickJoin}</button>
+              <div className="divider" aria-hidden="true"><span>{t.or}</span></div>
+              <label className="field">
+                <span className="label">{t.roomCode}</span>
+                <input className="code-input" value={code} inputMode="text" autoCapitalize="characters" autoComplete="off" spellCheck={false} onChange={(e) => setCode(cleanCode(e.target.value))} />
+              </label>
+              <button className={code.length === 6 ? 'primary big' : 'default big'} type="submit" disabled={!nameOk || code.length !== 6}>{t.joinRoom}</button>
+            </>
+          )}
+          <button className="text" type="button" onClick={() => { setCode(''); setView('menu'); if (linkCode) history.replaceState(null, '', window.location.pathname); }}>{t.back}</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+// The entry's one ornament: a small board corner with a brass wall between two pawns.
+function EntryMark() {
+  return (
+    <svg className="entry-mark" viewBox="0 0 120 64" aria-hidden="true">
+      <rect x="0" y="0" width="120" height="64" rx="10" className="mark-frame" />
+      {Array.from({ length: 12 }, (_, i) => (
+        <rect key={i} x={6 + (i % 6) * 18.3} y={6 + Math.floor(i / 6) * 26} width="16" height="24" rx="3" className="mark-cell" />
+      ))}
+      <rect x="22" y="30.5" width="58" height="3.6" rx="1.8" className="mark-wall" />
+      <circle cx="51" cy="18" r="7" className="mark-pawn ivory" />
+      <circle cx="69" cy="44" r="7" className="mark-pawn ebony" />
+    </svg>
+  );
+}
+
+export interface Filing {
+  icp: string;
+  police?: { code: string; label: string };
+}
+
+export function FilingFooter({ filing }: { filing?: Filing }) {
+  if (!filing) return null;
+  return (
+    <footer className="filing">
+      <a href="https://beian.miit.gov.cn/" target="_blank" rel="noreferrer">{filing.icp}</a>
+      {filing.police && (
+        <a href={`https://beian.mps.gov.cn/#/query/webSearch?code=${encodeURIComponent(filing.police.code)}`} target="_blank" rel="noreferrer">
+          <img src="/beian-police.png" alt="" width={14} height={15} />
+          {filing.police.label}
+        </a>
+      )}
+    </footer>
+  );
+}

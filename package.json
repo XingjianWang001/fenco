@@ -1,0 +1,15 @@
+{
+  "name": "fenco",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "dev:server": "pnpm --filter @fenco/server dev",
+    "dev:client": "pnpm --filter @fenco/client dev",
+    "build:client": "pnpm --filter @fenco/client build",
+    "build:toy": "pnpm --filter @fenco/client build:toy",
+    "ui-check": "node scripts/ui-check.mjs"
+  },
+  "packageManager": "pnpm@9.0.0"
+}

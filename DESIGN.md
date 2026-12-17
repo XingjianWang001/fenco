@@ -1,0 +1,92 @@
+---
+name: 封锁棋 Fenco
+description: A light walnut-and-brass board-game interface for a game of walls and races.
+colors:
+  linen: "oklch(0.955 0.018 82)"
+  paper: "oklch(0.985 0.01 85)"
+  raised: "oklch(0.925 0.024 78)"
+  hairline: "oklch(0.84 0.03 72)"
+  divider: "oklch(0.89 0.022 75)"
+  ink: "oklch(0.29 0.035 52)"
+  ink-2: "oklch(0.46 0.035 58)"
+  ink-3: "oklch(0.56 0.03 64)"
+  walnut: "oklch(0.47 0.075 50)"
+  walnut-lo: "oklch(0.38 0.065 48)"
+  groove: "oklch(0.42 0.06 52)"
+  maple: "oklch(0.79 0.075 72)"
+  brass: "oklch(0.74 0.125 78)"
+  brass-hi: "oklch(0.85 0.09 85)"
+  brass-lo: "oklch(0.58 0.11 68)"
+  ivory: "oklch(0.97 0.018 90)"
+  ebony: "oklch(0.3 0.025 50)"
+  vermilion: "oklch(0.6 0.17 33)"
+  celadon: "oklch(0.66 0.08 170)"
+  error: "oklch(0.53 0.19 27)"
+  focus: "oklch(0.55 0.13 250)"
+typography:
+  display: { fontFamily: "'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif", fontWeight: 600 }
+  body: { fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Roboto, sans-serif", fontSize: "15px" }
+  title: { fontSize: "13px", fontWeight: 600, letterSpacing: "0.06em" }
+  input: { fontSize: "16px" }
+  caption: { fontSize: "12px" }
+rounded: { sm: "6px", md: "10px", lg: "14px", xl: "20px" }
+spacing: { sp-1: "4px", sp-2: "8px", sp-3: "12px", sp-4: "16px", sp-5: "20px", sp-6: "24px", sp-8: "32px", sp-10: "40px" }
+---
+
+# Design System: 封锁棋 Fenco
+
+The tokens live in `packages/client/src/style.css` (`:root`). This file is the why; when the two disagree, fix one of them.
+
+## Overview
+
+**Creative North Star: "The Walnut Board"（胡桃木棋盘）.** A wooden board on a linen table by a window: warm, light and quiet. The board is the scene. Everything else is paper laid beside it. Brass is the only metal and the only accent, and it is spent on walls, because walls are the game.
+
+What this borrows from coup_online's DESIGN.md is the system, not the look: the type roles and the serif-for-names rule, the 4px spacing scale, radii, the three button levels with the press spring, the seat, the header, the sticky action bar on phones, native modal dialogs, the drawer-like Notice, reduced-motion fades, ≥44px targets, 16px inputs, and writing rules down as Named Rules. Colour, material and ornament are its own. It is light only: no dark theme.
+
+## Colors
+
+- **Neutral (the table and its paper):** Linen is the page; Paper holds seats, panels, the controls and inputs; Raised is the segmented track and hovers; Hairline and Divider draw edges. Text is Ink, with Ink-2 and Ink-3 for secondary and tertiary text. All of these are warm (hue 50–85): there is no neutral grey anywhere.
+- **Board materials:** Walnut frames the board and marks whose turn it is on a seat; Groove is the channel between cells; Maple is the cells. Walnut-lo is the serif title colour.
+- **Brass:** walls (placed walls solid, the preview at 60% with a dashed edge), the one primary button (a Brass-hi → Brass → Brass-lo gradient with a 1px light top edge), the winner's ring, the focus border of an input, your own goal outline, and the centre goal.
+- **Pawn identities:** Ivory, Ebony, Vermilion and Celadon belong to seats 1–4 in join order. They appear only on that seat's pawns, its home squares (tinted) and its swatch, never on buttons or text.
+- **Semantic:** Error for errors, an illegal wall preview and your last 10 seconds. Focus (a cool blue, the one cold colour) is reserved for keyboard focus rings, so focus never reads as brass.
+
+### Named Rules
+**The Brass Is Walls Rule.** Brass means a wall, or the single thing you should press now. It never decorates. A screen has at most one brass button. In the lobby that is Start, and on the entry it is Solo.
+
+**The Pawn Colours Stay on the Board Rule.** A pawn colour marks a seat: its pawns, homes and swatch. A vermilion button is not a seat.
+
+## Typography
+
+The display serif (system Songti / Noto Serif SC when installed) is used for the product title, the masthead, the result line at game over and the rules heading. Everything else is in the system sans. Nicknames are never serif. Body text is 15px, input text 16px (iOS zooms anything smaller), titles and labels 13px/600 tracked 0.06em, and 12px only for seat meta lines.
+
+shortcut: no self-hosted serif subset yet (coup ships one); the title falls back to the platform's Song face. Add a subset when the strings settle.
+
+## Layout
+
+A single centred column, max 640px: header → seats → board → controls. **The board is seen from your chair**: it is rotated so your edge is at the bottom, whatever seat you hold (`src/view.ts`). The board is square and as wide as the column, but never taller than the viewport minus the seats and controls (`100dvh − 300px`). The controls are a sticky bottom sheet (20px top radius, floating shadow) that honours the safe area. It holds the prompt line, the wall orientation switch, then Undo (ghost) and Confirm (primary, filling the row).
+
+Entry: the masthead (serif, 48–76px), a subtitle tracked 0.2em, the entry mark, then a 360px form column. Lobby: a left-aligned 520px column. The room code leads at 40px bold in a brass-lo hairline frame, invite actions sit under it, then the roster, then the options and the start button. Start keeps both of its labels in one cell, so its width never changes.
+
+Inside the Bilibili app the platform's safe area replaces `env(safe-area-inset-*)` on all four sides (`--safe-*`, set from the SDK; coup ADR 0019).
+
+## Elevation & Depth
+
+Flat by default. Depth on the board comes from material: walnut frame, darker groove, lighter cells, and pawns with a soft drop and a top sheen. Shadows mark only what floats: the controls sheet, a Notice, an open dialog.
+
+## Components
+
+- **Buttons:** 10px radius, 10px 18px padding, ≥44px tall. Primary is brass. Default is Paper with a hairline. Ghost is transparent with Ink-2 text. Text has no box. Pressing sinks 1px and scales to 0.97 in 70ms, then springs back over 280ms.
+- **Segmented switch:** a Raised track with a Paper thumb, used for players, goal, pawns and wall orientation. The orientation buttons carry a small brass wall glyph.
+- **Seat:** a Paper card, 14px radius, showing the swatch, the name, "墙 n" with any wins, and the countdown. The seat to move gets a Walnut border and ring; the winner's is Brass-lo. A seat that is out fades to 50%.
+- **Board:** cells with a 0.07-cell groove. Home squares carry their seat's tint. Your goal squares get a dashed brass outline. Legal destinations are small walnut dots that pop in. A pending move leaves a dashed ghost at the old square.
+- **Dialogs:** native `<dialog>`, Paper, 20px radius, 24px padding, over a warm blurred scrim. Rules go full screen at 768px and below. Escape or a scrim click closes them.
+- **Notice:** an Ink (or Error) bar at the top that drops in. Used for errors, "reconnecting" and "updating".
+
+## Motion
+
+Pawns slide to their new square over 260ms (ease-out). The latest wall fades in, destinations pop, and the masthead, subtitle, mark and form rise 12px in sequence on load. With reduced motion, every movement becomes a 120ms fade and transitions stop.
+
+## Sound
+
+Procedural Web Audio only (`src/sound.ts`): a wood knock for a move, a low thunk for a wall, a short brass arpeggio for a win, a soft ping when your turn comes. There is a toggle in the header, and no music.

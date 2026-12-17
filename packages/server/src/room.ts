@@ -1,0 +1,304 @@
+import { randomBytes } from 'node:crypto';
+import { applyTurn, computerTurn, createGame, forfeit, type GameState, type Turn } from '@fenco/engine';
+import {
+  DEFAULT_OPTIONS, DISCONNECT_GRACE_MS, isValidNickname, MAX_SEATS, TURN_TIMEOUT_MS,
+  type ErrorCode, type Options, type RoomView,
+} from '@fenco/shared';
+
+export class ClientError extends Error {
+  constructor(readonly code: ErrorCode) {
+    super(code);
+  }
+}
+
+export interface Player {
+  id: string;
+  name: string;
+  secret: string;
+  socketId: string;
+  isComputer: boolean;
+  connected: boolean;
+  score: number;
+  wantsRematch: boolean;
+}
+
+export interface RoomHooks {
+  onChange(room: Room): void;
+  /** No human is left; the room should be forgotten. */
+  onEmpty(room: Room): void;
+  /** A player was taken out of the room by someone else or by the server (grace ran out). */
+  onRemoved?(room: Room, player: Player): void;
+}
+
+export interface RoomOptions {
+  computerDelayMs?: number;
+  random?: () => number;
+}
+
+const newId = () => randomBytes(6).toString('hex');
+
+export class Room {
+  readonly players: Player[] = [];
+  hostId = '';
+  options: Options = DEFAULT_OPTIONS;
+  open = false;
+  solo = false;
+  game: GameState | null = null;
+  private seats: { id: string; name: string; isComputer: boolean }[] = [];
+  private gameNumber = 0;
+  private deadline: number | null = null;
+  private pausedMs: number | null = null;
+  private turnTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  constructor(readonly code: string, private readonly hooks: RoomHooks, private readonly config: RoomOptions = {}) {}
+
+  private get running(): boolean {
+    return this.game !== null && this.game.winner === null;
+  }
+
+  get waitingForPlayers(): boolean {
+    return this.open && !this.solo && !this.running && this.players.length < MAX_SEATS;
+  }
+
+  private humans(): Player[] {
+    return this.players.filter((p) => !p.isComputer);
+  }
+
+  private find(id: string): Player {
+    const p = this.players.find((q) => q.id === id);
+    if (!p) throw new ClientError('roomNotFound');
+    return p;
+  }
+
+  private requireHost(byId: string): void {
+    if (byId !== this.hostId) throw new ClientError('hostOnly');
+    if (this.running) throw new ClientError('gameAlreadyStarted');
+  }
+
+  private changed(): void {
+    this.hooks.onChange(this);
+  }
+
+  addHuman(name: string, socketId: string): Player {
+    if (!isValidNickname(name)) throw new ClientError('invalidName');
+    if (this.running) throw new ClientError('gameAlreadyStarted');
+    if (this.players.length >= MAX_SEATS) throw new ClientError('roomFull');
+    const player: Player = { id: newId(), name: name.trim(), secret: randomBytes(16).toString('hex'), socketId, isComputer: false, connected: true, score: 0, wantsRematch: false };
+    this.players.push(player);
+    if (!this.hostId) this.hostId = player.id;
+    this.resetVotes();
+    this.changed();
+    return player;
+  }
+
+  /** Join by Room Code: a new seat, or back into your own seat with your session credentials. */
+  join(name: string, socketId: string, reconnect?: { id: string; secret: string }): { player: Player; previousSocketId?: string } {
+    const mine = reconnect && this.players.find((p) => p.id === reconnect.id && p.secret === reconnect.secret);
+    if (mine) {
+      const previousSocketId = mine.socketId;
+      mine.socketId = socketId;
+      mine.connected = true;
+      clearTimeout(this.graceTimers.get(mine.id));
+      this.graceTimers.delete(mine.id);
+      if (this.running && this.isTurnOf(mine.id) && this.deadline === null) this.scheduleTurn();
+      this.changed();
+      return { player: mine, previousSocketId };
+    }
+    // Stale credentials (seat already given up) or a solo room: nothing to join.
+    if (reconnect || this.solo) throw new ClientError('roomNotFound');
+    return { player: this.addHuman(name, socketId) };
+  }
+
+  addComputer(byId: string): void {
+    this.requireHost(byId);
+    if (this.players.length >= MAX_SEATS) throw new ClientError('roomFull');
+    const n = this.players.filter((p) => p.isComputer).length + 1;
+    this.players.push({ id: newId(), name: String(n), secret: '', socketId: '', isComputer: true, connected: true, score: 0, wantsRematch: true });
+    this.resetVotes();
+    this.changed();
+  }
+
+  /** The host removes a Computer Player or another human from the lobby. Returns the removed player. */
+  removePlayer(byId: string, targetId: string): Player {
+    this.requireHost(byId);
+    if (targetId === byId) throw new ClientError('illegalIntent');
+    const target = this.find(targetId);
+    this.drop(target);
+    this.changed();
+    return target;
+  }
+
+  setOptions(byId: string, options: Options): void {
+    this.requireHost(byId);
+    this.options = options;
+    this.changed();
+  }
+
+  /** Solo Mode: you plus computers, started in one step; the room is never joinable. */
+  startSolo(socketId: string, seats: number, options: Options): Player {
+    this.solo = true;
+    this.options = options;
+    const me = this.addHuman('You', socketId);
+    for (let i = 1; i < seats; i++) this.addComputer(me.id);
+    this.start(me.id);
+    return me;
+  }
+
+  start(byId: string): void {
+    this.requireHost(byId);
+    if (this.game) throw new ClientError('gameAlreadyStarted'); // a finished game restarts through rematch
+    this.begin();
+  }
+
+  private begin(): void {
+    if (this.players.length < 2) throw new ClientError('minimumPlayers');
+    const n = this.players.length as 2 | 3 | 4;
+    this.seats = this.players.map(({ id, name, isComputer }) => ({ id, name, isComputer }));
+    this.game = createGame({ players: n, ...this.options }, this.gameNumber % n); // rematches rotate the first move clockwise
+    this.gameNumber++;
+    this.pausedMs = null;
+    this.resetVotes();
+    this.scheduleTurn();
+    this.changed();
+  }
+
+  rematch(byId: string): void {
+    if (!this.game || this.running) throw new ClientError('illegalIntent');
+    this.find(byId).wantsRematch = true;
+    if (this.players.length >= 2 && this.humans().every((p) => p.wantsRematch || !p.connected)) this.begin();
+    else this.changed();
+  }
+
+  playTurn(byId: string, turn: Turn): void {
+    if (!this.running) throw new ClientError('illegalIntent');
+    if (!this.isTurnOf(byId)) throw new ClientError('illegalTurn');
+    this.apply(turn);
+  }
+
+  leave(byId: string): void {
+    const p = this.players.find((q) => q.id === byId);
+    if (!p) return;
+    this.drop(p);
+    if (this.players.length) this.changed();
+  }
+
+  disconnect(playerId: string, socketId: string): void {
+    const p = this.players.find((q) => q.id === playerId);
+    if (!p || p.socketId !== socketId) return; // an older tab of a player who already came back
+    p.connected = false;
+    if (this.running && this.isTurnOf(p.id) && this.deadline !== null) {
+      this.pausedMs = Math.max(0, this.deadline - Date.now());
+      this.deadline = null;
+      clearTimeout(this.turnTimer);
+    }
+    this.graceTimers.set(p.id, setTimeout(() => {
+      this.graceTimers.delete(p.id);
+      this.drop(p);
+      this.hooks.onRemoved?.(this, p);
+      if (this.players.length) this.changed();
+    }, DISCONNECT_GRACE_MS));
+    this.changed();
+  }
+
+  view(): RoomView {
+    return {
+      code: this.code,
+      solo: this.solo,
+      hostId: this.hostId,
+      players: this.players.map(({ id, name, isComputer, connected, score, wantsRematch }) => ({ id, name, isComputer, connected, score, wantsRematch })),
+      options: this.options,
+      game: this.game,
+      seats: this.seats,
+      remainingMs: this.deadline === null ? null : Math.max(0, this.deadline - Date.now()),
+      gameNumber: this.gameNumber,
+    };
+  }
+
+  /** Stops every timer; for tests and shutdown. */
+  dispose(): void {
+    clearTimeout(this.turnTimer);
+    for (const t of this.graceTimers.values()) clearTimeout(t);
+    this.graceTimers.clear();
+  }
+
+  private isTurnOf(id: string): boolean {
+    return this.game !== null && this.seats[this.game.turn]?.id === id;
+  }
+
+  private resetVotes(): void {
+    for (const p of this.players) p.wantsRematch = p.isComputer;
+  }
+
+  // Takes a player out of the room; in a running game their seat forfeits (pawns leave, walls stay).
+  private drop(p: Player): void {
+    clearTimeout(this.graceTimers.get(p.id));
+    this.graceTimers.delete(p.id);
+    const i = this.players.indexOf(p);
+    if (i < 0) return;
+    this.players.splice(i, 1);
+    if (this.running) {
+      const seat = this.seats.findIndex((s) => s.id === p.id);
+      const wasTurn = this.game!.turn === seat;
+      this.game = forfeit(this.game!, seat);
+      this.afterTurn(wasTurn);
+    }
+    this.resetVotes();
+    if (!this.humans().length) {
+      this.dispose();
+      this.hooks.onEmpty(this);
+      return;
+    }
+    if (this.hostId === p.id) this.hostId = this.humans()[0].id;
+  }
+
+  private apply(turn: Turn): void {
+    const next = applyTurn(this.game!, this.game!.turn, turn);
+    if ('error' in next) throw new ClientError('illegalTurn');
+    this.game = next;
+    this.afterTurn(true);
+    this.changed();
+  }
+
+  private afterTurn(turnMoved: boolean): void {
+    if (this.game!.winner !== null) {
+      const winner = this.players.find((p) => p.id === this.seats[this.game!.winner!].id);
+      if (winner) winner.score++;
+      this.deadline = null;
+      this.pausedMs = null;
+      clearTimeout(this.turnTimer);
+      return;
+    }
+    if (turnMoved) {
+      this.pausedMs = null;
+      this.scheduleTurn();
+    }
+  }
+
+  // Starts whatever the seat to move needs: a computer's delay, a human's clock, or nothing while they're offline.
+  private scheduleTurn(): void {
+    clearTimeout(this.turnTimer);
+    this.deadline = null;
+    const game = this.game!;
+    const seat = game.turn;
+    const player = this.players.find((p) => p.id === this.seats[seat].id);
+    const auto = () => {
+      if (this.game !== game) return;
+      this.apply(computerTurn(game, seat, this.config.random));
+    };
+    if (!player || player.isComputer) {
+      this.turnTimer = setTimeout(auto, this.config.computerDelayMs ?? 900);
+    } else if (player.connected) {
+      const ms = this.pausedMs ?? TURN_TIMEOUT_MS;
+      this.pausedMs = null;
+      this.deadline = Date.now() + ms;
+      this.turnTimer = setTimeout(auto, ms); // out of time: the computer plays this turn for them
+    }
+  }
+}
+
+/** A public room still waiting for players, for Quick Join. */
+export function pickQuickJoinRoom(rooms: Iterable<Room>): Room | undefined {
+  for (const room of rooms) if (room.waitingForPlayers) return room;
+  return undefined;
+}
