@@ -14,16 +14,22 @@ export interface BoardProps {
   destinations: Pos[];
   pendingMove: Pos | null;
   pendingWall: { wall: Wall; legal: boolean } | null;
+  /** The pending wall is under a finger: draw a crosshair through it out to the frame, so it shows past the fingertip. */
+  aim?: boolean;
   label: string;
   /** Where a seat's pawn stood before the turn being shown (replay), drawn as a ghost. */
   trail?: { seat: number; from: Pos } | null;
   onCell?: (model: Pos) => void;
   /** Pointer at a point measured in view cells: a mouse hovering, a press, or a drag while pressed. */
-  onPoint?: (px: number, py: number, phase: 'hover' | 'press' | 'drag') => void;
+  onPoint?: (px: number, py: number, phase: 'hover' | 'press' | 'drag', touch: boolean) => void;
+  /** Another finger tapped the board while the press that started on it is still down. */
+  onSecondTap?: () => void;
   /** The press that started on the board ends here. */
   onRelease?: (px: number, py: number) => void;
   /** A hovering mouse left the board. */
   onLeave?: () => void;
+  /** The browser cancelled the press that started on the board; no release will follow. */
+  onCancel?: () => void;
 }
 
 const activate = (fn: () => void) => (e: React.KeyboardEvent) => {
@@ -84,10 +90,10 @@ function wallRect(w: Wall) {
 }
 
 export function Board(props: BoardProps) {
-  const { game, turns, mySeat, selected, destinations, pendingMove, pendingWall, onCell, onPoint, onRelease, onLeave } = props;
+  const { game, turns, mySeat, selected, destinations, pendingMove, pendingWall, aim, onCell, onPoint, onSecondTap, onRelease, onLeave, onCancel } = props;
   const { size } = game;
   const svgRef = useRef<SVGSVGElement>(null);
-  const pressed = useRef(false);
+  const pressed = useRef<number | null>(null); // the pointer whose press started on the board; others only tap
   const v = (p: Pos) => cellToView(p, size, turns);
 
   const toCells = (e: React.PointerEvent): { x: number; y: number } | null => {
@@ -99,29 +105,38 @@ export function Board(props: BoardProps) {
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
+    if (pressed.current !== null) {
+      // A second finger while the first is still down: a tap that turns what the first one holds.
+      if (e.pointerId !== pressed.current) onSecondTap?.();
+      return;
+    }
     const p = toCells(e);
     if (!p) return;
     if (onPoint) {
-      pressed.current = true;
+      pressed.current = e.pointerId;
       (e.target as Element).setPointerCapture?.(e.pointerId);
-      onPoint(p.x, p.y, 'press');
+      onPoint(p.x, p.y, 'press', e.pointerType !== 'mouse');
     } else if (onCell && p.x >= 0 && p.y >= 0 && p.x < size && p.y < size) {
       onCell(cellToModel({ x: Math.floor(p.x), y: Math.floor(p.y) }, size, turns));
     }
   };
   const onPointerMove = (e: React.PointerEvent) => {
-    if (!onPoint || (!pressed.current && e.pointerType !== 'mouse')) return;
+    if (!onPoint) return;
+    const dragging = pressed.current !== null;
+    if (dragging ? e.pointerId !== pressed.current : e.pointerType !== 'mouse') return;
     const p = toCells(e);
-    if (p) onPoint(p.x, p.y, pressed.current ? 'drag' : 'hover');
+    if (p) onPoint(p.x, p.y, dragging ? 'drag' : 'hover', e.pointerType !== 'mouse');
   };
   const onPointerUp = (e: React.PointerEvent) => {
-    if (!pressed.current) return;
-    pressed.current = false;
+    if (e.pointerId !== pressed.current) return;
+    pressed.current = null;
     const p = toCells(e);
     if (p) onRelease?.(p.x, p.y);
   };
-  const cancel = () => {
-    pressed.current = false;
+  const cancel = (e: React.PointerEvent) => {
+    if (e.pointerId !== pressed.current) return;
+    pressed.current = null;
+    onCancel?.();
   };
 
   // Goal edges carry their seat's colour; in centre mode the shared centre is the goal, so the start squares do instead.
@@ -135,6 +150,15 @@ export function Board(props: BoardProps) {
     h: Math.max(...goal.map((p) => p.y)) - Math.min(...goal.map((p) => p.y)) + 1,
   } : null;
   const center = (size - 1) / 2;
+  // A crosshair out over the frame on all four sides: a thin line along the wall's groove, and across it a band as wide
+  // as the wall is long. Seen past the fingertip, the line gives the orientation and the band the wall's two squares.
+  const held = aim && pendingWall ? wallToView(pendingWall.wall, size, turns) : null;
+  const OVER = 0.32; // the frame's width
+  const aimShapes = held && (held.o === 'h'
+    ? { line: { x1: -OVER, y1: held.y + 1, x2: size + OVER, y2: held.y + 1 },
+        band: { x: held.x + GAP, y: -OVER, width: 2 - 2 * GAP, height: size + 2 * OVER } }
+    : { line: { x1: held.x + 1, y1: -OVER, x2: held.x + 1, y2: size + OVER },
+        band: { x: -OVER, y: held.y + GAP, width: size + 2 * OVER, height: 2 - 2 * GAP } });
 
   return (
     <svg
@@ -147,7 +171,7 @@ export function Board(props: BoardProps) {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={cancel}
-      onPointerLeave={() => { if (!pressed.current) onLeave?.(); }}
+      onPointerLeave={() => { if (pressed.current === null) onLeave?.(); }}
     >
       <rect className="board-frame" x={-0.32} y={-0.32} width={size + 0.64} height={size + 0.64} rx={0.32} />
       <rect className="board-bed" x={-0.04} y={-0.04} width={size + 0.08} height={size + 0.08} rx={0.12} />
@@ -185,6 +209,12 @@ export function Board(props: BoardProps) {
           />
         );
       })}
+      {aimShapes && (
+        <g className={`aim${pendingWall!.legal ? '' : ' illegal'}`}>
+          <rect className="aim-band" {...aimShapes.band} />
+          <line className="aim-line" {...aimShapes.line} />
+        </g>
+      )}
       {game.walls.map((w, i) => {
         const r = wallRect(wallToView(w, size, turns));
         return <rect key={`w${i}`} className={`wall${i === game.walls.length - 1 ? ' latest' : ''}`} {...r} rx={0.07} />;

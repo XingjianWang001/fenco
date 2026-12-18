@@ -354,6 +354,11 @@ button.add:hover:not(:disabled) { background: none; color: var(--ink); }
 @keyframes set { from { opacity: 0; } }
 .wall.preview { fill: oklch(0.74 0.125 78 / 0.6); stroke-dasharray: 0.08 0.06; pointer-events: none; }
 .wall.preview.illegal { fill: oklch(0.53 0.19 27 / 0.45); stroke: var(--error); }
+.aim { pointer-events: none; }
+.aim-band { fill: oklch(0.86 0.13 85 / 0.5); stroke: var(--brass-lo); stroke-width: 0.04; }
+.aim-line { stroke: var(--brass-hi); stroke-width: 0.12; }
+.aim.illegal .aim-band { fill: oklch(0.62 0.19 27 / 0.32); stroke: var(--error); }
+.aim.illegal .aim-line { stroke: var(--error); }
 .pawn { transition: transform 260ms var(--ease-out); }
 .pawn-shadow { fill: oklch(0.25 0.04 50 / 0.35); }
 .pawn-body { stroke: oklch(0.25 0.04 50 / 0.35); stroke-width: 0.025; }

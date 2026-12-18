@@ -33,6 +33,14 @@ export function nearestSlot(px: number, py: number, size: number, o: 'h' | 'v'):
   return { x: clamp(px) - 1, y: clamp(py) - 1, o };
 }
 
+/** A drag this far past the squares has left the frame (0.32 wide), so letting go there drops nothing. */
+const OFF_BOARD = 0.5;
+
+/** A drag has left the board: short of that, a wall still snaps to the edge slot. */
+export function offBoard(px: number, py: number, size: number): boolean {
+  return px < -OFF_BOARD || py < -OFF_BOARD || px > size + OFF_BOARD || py > size + OFF_BOARD;
+}
+
 /** What a point (in view cells) lands on: a groove between squares, as the wall slot along it, or a square.
  *  A point within `reach` of an inner grid line is on the groove; the board's outer edge is no groove. */
 export function pointTarget(px: number, py: number, size: number, reach: number): { wall: Wall } | { cell: Pos } | null {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { blocked, edgeCells, type Wall } from '@fenco/engine';
-import { cellToModel, cellToView, nearestSlot, pointTarget, wallToModel, wallToView } from './view.ts';
+import { cellToModel, cellToView, nearestSlot, offBoard, pointTarget, wallToModel, wallToView } from './view.ts';
 
 describe('board from your chair', () => {
   it('brings every side\'s home edge to the bottom', () => {
@@ -42,5 +42,13 @@ describe('board from your chair', () => {
   it("never reads the board's outer edge as a groove", () => {
     expect(pointTarget(4.5, 0.05, 9, 0.22)).toEqual({ cell: { x: 4, y: 0 } });
     expect(pointTarget(9.1, 4, 9, 0.22)).toBeNull();
+  });
+
+  it('counts a drag as off the board only once it is past the frame', () => {
+    expect(offBoard(4, 4, 9)).toBe(false);
+    expect(offBoard(-0.3, 4, 9)).toBe(false); // on the frame: still snaps to the edge slot
+    expect(offBoard(9.3, 9.3, 9)).toBe(false);
+    expect(offBoard(-0.6, 4, 9)).toBe(true);
+    expect(offBoard(4, 9.6, 9)).toBe(true);
   });
 });

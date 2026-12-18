@@ -4,7 +4,7 @@ import type { ClientIntent, RoomView } from '@fenco/shared';
 import { Board, SEAT_COLORS } from './Board.tsx';
 import type { Strings } from './i18n.ts';
 import { ArrowKeys, StepGlyph, WallGlyph, WallPip } from './Pictures.tsx';
-import { cellToModel, cellToView, nearestSlot, pointTarget, wallToModel, wallToView } from './view.ts';
+import { cellToModel, cellToView, nearestSlot, offBoard, pointTarget, wallToModel, wallToView } from './view.ts';
 
 interface GameProps {
   room: RoomView;
@@ -108,6 +108,8 @@ function Table({ room, game, me, mySeat, turns, myTurn, t, send }: TableProps) {
   const [jump, setJump] = useState<Pos[] | null>(null); // two side-jump squares waiting for an arrow
   const [sent, setSent] = useState(false);
   const dragging = useRef<'h' | 'v' | null>(null); // orientation of a wall being pressed and dragged
+  const [held, setHeld] = useState<'on' | 'off' | null>(null); // where that wall is: on the board, or dragged off to cancel
+  const [heldByTouch, setHeldByTouch] = useState(false); // a finger holds it, so a second finger turns it (else R)
 
   const live = myTurn && !sent;
   const wallLegal = wall !== null && wallError(game, seat, wall) === null;
@@ -139,19 +141,27 @@ function Table({ room, game, me, mySeat, turns, myTurn, t, send }: TableProps) {
       ? { wall: wallToModel(target.wall, size, turns) }
       : { cell: cellToModel(target.cell, size, turns) };
   };
-  const onPoint = (px: number, py: number, phase: 'hover' | 'press' | 'drag') => {
+  const onPoint = (px: number, py: number, phase: 'hover' | 'press' | 'drag', touch: boolean) => {
     if (phase === 'drag') {
-      if (dragging.current) setWall(wallToModel(nearestSlot(px, py, size, dragging.current), size, turns));
+      const o = dragging.current;
+      if (!o) return;
+      // Past the frame the wall lifts off; dragged back on, it snaps in again.
+      const off = offBoard(px, py, size);
+      setHeld(off ? 'off' : 'on');
+      setWall(off ? null : wallToModel(nearestSlot(px, py, size, o), size, turns));
       return;
     }
     const h = hit(px, py);
     if (phase === 'press') {
       setJump(null);
       setKeyWall(false);
+      setHeld(null);
       dragging.current = null;
       if (h && 'cell' in h) return step(h.cell);
       if (h && 'wall' in h && canWall) {
         dragging.current = wallToView(h.wall, size, turns).o;
+        setHeld('on');
+        setHeldByTouch(touch);
         setWall(h.wall);
       }
       return;
@@ -159,10 +169,29 @@ function Table({ room, game, me, mySeat, turns, myTurn, t, send }: TableProps) {
     if (keyWall) return;
     setWall(h && 'wall' in h && canWall ? h.wall : null);
   };
+  // Let go off the board and nothing is placed: the way to cancel a held wall.
   const onRelease = (px: number, py: number) => {
     const o = dragging.current;
     dragging.current = null;
-    if (o) drop(wallToModel(nearestSlot(px, py, size, o), size, turns));
+    setHeld(null);
+    if (!o) return;
+    if (offBoard(px, py, size)) setWall(null);
+    else drop(wallToModel(nearestSlot(px, py, size, o), size, turns));
+  };
+  // A second finger's tap (or R) turns the held wall about its centre crossing; the drag carries on in the new orientation.
+  const turnHeld = () => {
+    const o = dragging.current;
+    if (!o) return;
+    const next = o === 'h' ? 'v' : 'h';
+    dragging.current = next;
+    if (wall) setWall(wallToModel({ ...wallToView(wall, size, turns), o: next }, size, turns));
+  };
+  // The browser took the press away (a call, a system gesture): drop the held wall rather than leave it hanging.
+  const onCancel = () => {
+    if (!dragging.current) return;
+    dragging.current = null;
+    setHeld(null);
+    setWall(null);
   };
 
   // No step and no wall: nothing to choose, so the turn passes by itself after the prompt has been seen.
@@ -205,9 +234,11 @@ function Table({ room, game, me, mySeat, turns, myTurn, t, send }: TableProps) {
     const o = keyWall && wall ? wallToView(wall, size, turns).o : 'h';
     let handled = true;
     if ((key === 'h' || key === 'v') && canWall) keyWallAt(key);
+    else if (key === 'r' && dragging.current) turnHeld();
     else if (key === 'r' && keyWall) keyWallAt(o === 'h' ? 'v' : 'h');
     else if (key === 'Escape') {
       dragging.current = null; // Ignore the rest of this drag, including pointerup.
+      setHeld(null);
       setJump(null);
       setKeyWall(false);
       setWall(null);
@@ -234,7 +265,9 @@ function Table({ room, game, me, mySeat, turns, myTurn, t, send }: TableProps) {
   else if (passOnly) prompt = t.passing;
   else if (sent) prompt = t.sending;
   else if (jump) prompt = t.pickJumpSide;
+  else if (held === 'off') prompt = t.letGoToCancel;
   else if (wall && !wallLegal) prompt = t.illegalWall;
+  else if (held === 'on') prompt = heldByTouch ? t.holdTouch : t.holdMouse;
   else if (!canMove) prompt = t.noStep;
   else prompt = t.yourTurn;
 
@@ -250,10 +283,13 @@ function Table({ room, game, me, mySeat, turns, myTurn, t, send }: TableProps) {
           destinations={live && !keyWall ? jump ?? destinations : []}
           pendingMove={move}
           pendingWall={wall && (live || sent) ? { wall, legal: wallLegal } : null}
+          aim={held === 'on' && heldByTouch}
           label={prompt}
           onCell={live && canMove ? step : undefined}
           onPoint={live ? onPoint : undefined}
+          onSecondTap={live ? turnHeld : undefined}
           onRelease={live ? onRelease : undefined}
+          onCancel={onCancel}
           onLeave={() => { if (!sent && !keyWall) setWall(null); }}
         />
       </div>

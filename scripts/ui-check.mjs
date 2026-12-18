@@ -227,6 +227,52 @@ async function main() {
   await sleep(150);
   if (!(await evaluate(`!!document.querySelector('.controls.mine')`))) throw new Error('Esc still submitted the wall');
   if (await evaluate(`!!document.querySelector('.board .wall.preview')`)) throw new Error('Wall preview returned after Esc');
+
+  // Dragged past the frame the wall lifts off, and letting go there places nothing
+  const [ox, oy] = await boardPoint(1.3, 10);
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+  await waitFor('.board .wall.preview');
+  // The crosshair is for a fingertip covering the wall; a mouse pointer doesn't, so none shows here.
+  if (await evaluate(`!!document.querySelector('.board .aim')`)) throw new Error('crosshair shown for a mouse drag');
+  const orient = () => evaluate(`(() => { const r = document.querySelector('.board .wall.preview'); return r ? (+r.getAttribute('width') > +r.getAttribute('height') ? 'h' : 'v') : null; })()`);
+  if ((await orient()) !== 'h') throw new Error('expected a horizontal wall under the press');
+  if ((await text('.prompt')) !== '按 R 转向，拖出棋盘取消') throw new Error(`expected the mouse hold prompt, saw "${await text('.prompt')}"`);
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'r', code: 'KeyR', windowsVirtualKeyCode: 82 });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'r', code: 'KeyR', windowsVirtualKeyCode: 82 });
+  await sleep(100);
+  if ((await orient()) !== 'v') throw new Error('R did not turn the held wall');
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: ox, y: oy, button: 'left', buttons: 1 });
+  await sleep(100);
+  if (await evaluate(`!!document.querySelector('.board .wall.preview, .board .aim')`)) throw new Error('Wall still shown after dragging off the board');
+  if ((await text('.prompt')) !== '松手取消') throw new Error(`expected the let-go-to-cancel prompt, saw "${await text('.prompt')}"`);
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: ox, y: oy, button: 'left', clickCount: 1 });
+  await sleep(150);
+  if (!(await evaluate(`!!document.querySelector('.controls.mine')`))) throw new Error('Letting go off the board still submitted the wall');
+  if (await evaluate(`!!document.querySelector('.board .wall.preview')`)) throw new Error('Wall preview left after letting go off the board');
+
+  // Touch: while one finger holds the wall, a second finger's tap turns it
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  const finger = { x, y, id: 1 };
+  await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
+  await waitFor('.board .aim'); // the crosshair shows the held wall past the fingertip
+  await shot('5a-solo-wall-held');
+  if ((await text('.prompt')) !== '另一指轻点转向，拖出棋盘取消') throw new Error(`expected the touch hold prompt, saw "${await text('.prompt')}"`);
+  if ((await orient()) !== 'h') throw new Error('expected a horizontal wall under the finger');
+  const [bx, by] = await boardPoint(6.5, 2.5);
+  // touchStart lists every finger down; touchEnd lists the fingers that lift.
+  const second = { x: bx, y: by, id: 2 };
+  await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger, second] });
+  await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [second] });
+  await sleep(100);
+  if ((await orient()) !== 'v') throw new Error('a second finger did not turn the held wall');
+  if (!(await evaluate(`!!document.querySelector('.board .aim')`))) throw new Error('the wall stopped being held after the second finger lifted');
+  await shot('5b-solo-wall-turned');
+  const away = { x: ox, y: oy, id: 1 };
+  await cdp('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [away] });
+  await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [away] });
+  await sleep(150);
+  if (!(await evaluate(`!!document.querySelector('.controls.mine')`))) throw new Error('Letting a finger go off the board still submitted the wall');
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await watchTurn();
   await tap(x, y);
   await sleep(150);
