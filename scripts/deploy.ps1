@@ -63,12 +63,31 @@ function Build-ToyPackage([string]$ServerUrl) {
   Write-Host ('Toy package built in packages\client\dist-toy ({0:N1}MB).' -f ($total / 1MB))
 }
 
+function Get-ToyListing([string]$Cli) {
+  # toy emits UTF-8. Windows PowerShell 5.1 otherwise decodes native stdout
+  # using the console code page, which can swallow JSON quotes on CP932.
+  $previous = [Console]::OutputEncoding
+  try {
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    $listing = & $Cli mylist --json
+    Assert-ExitCode 'Listing your Toys (run "toy login" if signed out)'
+  } finally {
+    [Console]::OutputEncoding = $previous
+  }
+  try {
+    $result = ($listing -join "`n") | ConvertFrom-Json -ErrorAction Stop
+  } catch {
+    throw 'Could not parse JSON from toy mylist. No Toy was submitted.'
+  }
+  if ($null -eq $result) { throw 'Empty response from toy mylist. No Toy was submitted.' }
+  return $result
+}
+
 function Publish-ToyPackage {
   $cli = Get-ToyCli
-  $listing = & $cli mylist --json
-  Assert-ExitCode 'Listing your Toys (run "toy login" if signed out)'
+  $listing = Get-ToyListing $cli
   # shortcut: reads only the first page of mylist (20 Toys); page through it if the account ever has more.
-  $mine = @((($listing -join "`n") | ConvertFrom-Json).list | Where-Object { $_.url -match "/toy/$toySlug/" })
+  $mine = @($listing.list | Where-Object { $_.url -match "/toy/$toySlug/" })
   if ($mine.Count -gt 0) {
     Write-Host "Submitting the update of Toy $($mine[0].id) for review..."
     & $cli update ([string]$mine[0].id) $toyDist --yes
