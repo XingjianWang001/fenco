@@ -132,8 +132,9 @@ async function main() {
   const waitFor = (selector, ms = STEP_TIMEOUT_MS) => withTimeout((async () => {
     while (!(await evaluate(`!!document.querySelector(${JSON.stringify(selector)})`))) await sleep(100);
   })(), ms, `wait for ${selector}`);
+  // A button by its name: the aria-label when it has one (icon and picture buttons), else its text.
   const click = (textPattern) => evaluate(`(() => {
-    const b = [...document.querySelectorAll('button')].find((b) => new RegExp(${JSON.stringify(textPattern)}).test(b.textContent.trim()) && !b.disabled);
+    const b = [...document.querySelectorAll('button')].find((b) => new RegExp(${JSON.stringify(textPattern)}).test((b.getAttribute('aria-label') ?? b.textContent).trim()) && !b.disabled);
     if (!b) throw new Error('no enabled button ' + ${JSON.stringify(textPattern)});
     b.click();
   })()`);
@@ -157,15 +158,23 @@ async function main() {
 
   await cdp('Page.navigate', { url });
   await waitFor('.masthead-title');
-  await sleep(1200);
+  await sleep(1800);
   await shot('1-entry');
+  await click('^规则$');
+  await waitFor('dialog.rules[open]');
+  await sleep(400);
+  await shot('0-rules');
+  await evaluate(`document.querySelector('dialog.rules').close()`);
 
   // Solo: two players
-  await click('^单人模式$');
+  await click('^单人$');
   await waitFor('.segmented');
   await click('^困难$');
-  await waitFor('[aria-labelledby="seg-电脑难度"] button:last-child[aria-checked="true"]');
+  await waitFor('[aria-label="困难"][aria-checked="true"]');
+  await click('^玩家 3/4$');
+  await sleep(1000);
   await shot('2-solo-setup');
+  await click('^玩家 2/4$');
   await click('^开始$');
   await waitFor('.board');
   await sleep(400);
@@ -231,8 +240,8 @@ async function main() {
   await myTurnAgain('computer reply 3');
   await sleep(400);
   await shot('6-solo-after-computer');
-  const mine = await text('.seat.self .seat-meta');
-  if (!mine.includes('墙 8')) throw new Error(`expected 8 walls left after placing two, saw "${mine}"`);
+  const mine = await evaluate(`document.querySelector('.seat.self .walls')?.getAttribute('aria-label') ?? ''`);
+  if (mine !== '墙 8') throw new Error(`expected 8 walls left after placing two, saw "${mine}"`);
 
   // Leave and open a multiplayer room; a bot joins by Room Code
   await click('^离开$');
@@ -240,7 +249,7 @@ async function main() {
   await shot('7-leave-confirm');
   await evaluate(`[...document.querySelectorAll('dialog.confirm button')].find((b) => b.textContent === '离开').click()`);
   await waitFor('.masthead-title');
-  await click('^多人模式$');
+  await click('^多人$');
   await waitFor('input');
   await type('input', '木匠');
   await click('^创建房间$');
@@ -249,16 +258,16 @@ async function main() {
   const bot = io(url, { transports: ['websocket'] });
   sockets.push(bot);
   bot.emit('intent', { type: 'joinRoom', roomCode: code, name: 'Bot' });
-  await withTimeout((async () => { while ((await evaluate(`document.querySelectorAll('.roster li').length`)) < 2) await sleep(100); })(), STEP_TIMEOUT_MS, 'bot joins');
+  await withTimeout((async () => { while ((await evaluate(`document.querySelectorAll('.roster li:not(.empty)').length`)) < 2) await sleep(100); })(), STEP_TIMEOUT_MS, 'bot joins');
   await click('^加电脑玩家$');
-  await withTimeout((async () => { while ((await evaluate(`document.querySelectorAll('.roster li').length`)) < 3) await sleep(100); })(), STEP_TIMEOUT_MS, 'computer joins');
+  await withTimeout((async () => { while ((await evaluate(`document.querySelectorAll('.roster li:not(.empty)').length`)) < 3) await sleep(100); })(), STEP_TIMEOUT_MS, 'computer joins');
   await click('^困难$');
-  await waitFor('[aria-labelledby="seg-电脑难度"] button:last-child[aria-checked="true"]');
+  await waitFor('[aria-label="困难"][aria-checked="true"]');
   await click('^中心$');
   await waitFor('.lobby-options [aria-checked="true"]');
   await sleep(300);
   await shot('8-lobby');
-  await click('^开始游戏');
+  await click('^开始');
   await waitFor('.board');
   await sleep(500);
   await shot('9-three-player-center');

@@ -3,6 +3,7 @@ import { anyLegalWall, legalMoves, wallError, type GameState, type Pos, type Tur
 import type { ClientIntent, RoomView } from '@fenco/shared';
 import { Board, SEAT_COLORS } from './Board.tsx';
 import type { Strings } from './i18n.ts';
+import { ArrowKeys, StepGlyph, WallGlyph, WallPip } from './Pictures.tsx';
 import { cellToModel, cellToView, nearestSlot, pointTarget, wallToModel, wallToView } from './view.ts';
 
 interface GameProps {
@@ -48,8 +49,8 @@ function Seats({ room, me, t, deadline }: { room: RoomView; me: string; t: Strin
             <span className="seat-name">{seatName(room, seat, me, t)}</span>
             {player && !player.connected && <span className="seat-status">{t.offline}</span>}
             <span className="seat-meta">
-              {out ? t.out : t.wallsLeft(game.wallsLeft[seat])}
-              {player && player.score > 0 && <> · {t.score(player.score)}</>}
+              {out ? t.out : <span className="walls" role="img" aria-label={t.wallsLeft(game.wallsLeft[seat])}><WallPip /><span aria-hidden="true">{game.wallsLeft[seat]}</span></span>}
+              {player && player.score > 0 && <span>{t.score(player.score)}</span>}
             </span>
             {toMove && deadline !== null && <Countdown deadline={deadline} mine={s.id === me} />}
           </li>
@@ -230,13 +231,12 @@ function Table({ room, game, me, mySeat, turns, myTurn, t, send }: TableProps) {
   let prompt: string;
   if (winner !== null) prompt = winner === mySeat ? t.youWin : t.wins(seatName(room, winner, me, t));
   else if (!myTurn) prompt = t.waitingFor(seatName(room, game.turn, me, t));
-  else if (passOnly) prompt = t.yourTurnPass;
+  else if (passOnly) prompt = t.passing;
   else if (sent) prompt = t.sending;
   else if (jump) prompt = t.pickJumpSide;
   else if (wall && !wallLegal) prompt = t.illegalWall;
-  else if (keyWall) prompt = t.yourTurnKeyWall;
-  else if (!canMove) prompt = t.yourTurnWallOnly;
-  else prompt = canWall ? t.yourTurnMove : t.yourTurnMoveOnly;
+  else if (!canMove) prompt = t.noStep;
+  else prompt = t.yourTurn;
 
   const meInRoom = room.players.find((p) => p.id === me);
   return (
@@ -258,8 +258,10 @@ function Table({ room, game, me, mySeat, turns, myTurn, t, send }: TableProps) {
         />
       </div>
       <section className={`controls${myTurn ? ' mine' : ''}`} aria-live="polite">
-        <p className={`prompt${winner !== null ? ' verdict' : ''}`}>{prompt}</p>
-        {live && !passOnly && <p className="keys-hint">{canWall ? t.keysHint : t.keysHintMoveOnly}</p>}
+        <div className="control-row">
+          <p className={`prompt${winner !== null ? ' verdict' : ''}`}>{prompt}</p>
+          {live && !passOnly && <Legend t={t} canMove={canMove} canWall={canWall} keyWall={keyWall} />}
+        </div>
         {winner !== null && meInRoom && (
           <div className="control-row">
             {meInRoom.wantsRematch
@@ -269,5 +271,25 @@ function Table({ room, game, me, mySeat, turns, myTurn, t, send }: TableProps) {
         )}
       </section>
     </>
+  );
+}
+
+// What a turn can be, drawn the way the board draws it; the keys beside each only show where there is a keyboard.
+function Legend({ t, canMove, canWall, keyWall }: { t: Strings; canMove: boolean; canWall: boolean; keyWall: boolean }) {
+  if (keyWall) {
+    return (
+      <ul className="legend keyed">
+        <li><ArrowKeys />{t.keyMove}</li>
+        <li><kbd>R</kbd>{t.keyTurn}</li>
+        <li><kbd>Enter</kbd>{t.keyDrop}</li>
+        <li><kbd>Esc</kbd>{t.keyCancel}</li>
+      </ul>
+    );
+  }
+  return (
+    <ul className="legend">
+      {canMove && <li><StepGlyph />{t.step}<span className="keys-only"><ArrowKeys /></span></li>}
+      {canWall && <li><WallGlyph />{t.wall}<span className="keys-only"><kbd>H</kbd><kbd>V</kbd></span></li>}
+    </ul>
   );
 }

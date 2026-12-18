@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { DEFAULT_OPTIONS, isValidNickname, type Options } from '@fenco/shared';
 import { TOY } from './edition.ts';
 import type { Strings } from './i18n.ts';
+import { GoalPicture, PawnRow } from './Pictures.tsx';
 import { store, stored } from './socket.ts';
 
 interface EntryProps {
@@ -18,17 +19,15 @@ interface EntryProps {
 const SOLO_KEY = 'fenco_solo';
 const NAME_KEY = 'fenco_name';
 
-export function Segmented<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+// The choices are drawn, so the switch needs no heading; the label and each option's name stay for screen readers.
+export function Segmented<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: string; picture: React.ReactNode }[]; onChange: (v: T) => void }) {
   return (
-    <div className="field">
-      <span className="label" id={`seg-${label}`}>{label}</span>
-      <div className="segmented" role="radiogroup" aria-labelledby={`seg-${label}`}>
-        {options.map((o) => (
-          <button key={String(o.value)} type="button" role="radio" aria-checked={value === o.value} className={value === o.value ? 'on' : ''} onClick={() => onChange(o.value)}>
-            {o.label}
-          </button>
-        ))}
-      </div>
+    <div className="segmented" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button key={String(o.value)} type="button" role="radio" aria-checked={value === o.value} aria-label={o.label} title={o.label} className={value === o.value ? 'on' : ''} onClick={() => onChange(o.value)}>
+          {o.picture}
+        </button>
+      ))}
     </div>
   );
 }
@@ -37,6 +36,10 @@ export function Difficulty({ t, options, onChange }: { t: Strings; options: Opti
   return <Segmented label={t.difficulty} value={options.difficulty ?? 'normal'}
     options={(['normal', 'hard'] as const).map((value) => ({ value, label: t[value], picture: t[value] }))}
     onChange={(difficulty) => onChange({ ...options, difficulty })} />;
+}
+
+export function goalOptions(t: Strings) {
+  return (['opposite', 'center'] as const).map((mode) => ({ value: mode, label: mode === 'center' ? t.center : t.opposite, picture: <GoalPicture mode={mode} /> }));
 }
 
 // Room codes arrive pasted, spaced, or inside a whole Invite Link: keep the six hex characters.
@@ -59,7 +62,6 @@ export function Entry({ t, linkCode, actions }: EntryProps) {
     <div className="entry">
       <div className="masthead">
         <h1 className="masthead-title">{t.title}</h1>
-        <p className="masthead-sub">{t.subtitle}</p>
         <EntryMark />
       </div>
 
@@ -72,10 +74,8 @@ export function Entry({ t, linkCode, actions }: EntryProps) {
 
       {view === 'solo' && (
         <form className="entry-form" onSubmit={(e) => { e.preventDefault(); store(SOLO_KEY, { seats, options }); actions.solo(seats, options); }}>
-          <Segmented label={t.seats} value={seats} options={[2, 3, 4].map((n) => ({ value: n, label: String(n) }))} onChange={setSeats} />
-          {seats >= 3 && (
-            <Segmented label={t.mode} value={options.mode} options={[{ value: 'opposite', label: t.opposite }, { value: 'center', label: t.center }]} onChange={(mode) => setOptions({ ...options, mode })} />
-          )}
+          <Segmented label={t.seats} value={seats} options={[2, 3, 4].map((n) => ({ value: n, label: t.players(n), picture: <PawnRow n={n} /> }))} onChange={setSeats} />
+          {seats >= 3 && <Segmented label={t.mode} value={options.mode} options={goalOptions(t)} onChange={(mode) => setOptions({ ...options, mode })} />}
           <Difficulty t={t} options={options} onChange={setOptions} />
           <button className="primary big" type="submit">{t.start}</button>
           <button className="text" type="button" onClick={() => setView('menu')}>{t.back}</button>
@@ -94,26 +94,20 @@ export function Entry({ t, linkCode, actions }: EntryProps) {
           }}
         >
           {!TOY && (
-            <label className="field">
-              <span className="label">{t.nickname}</span>
-              <input value={name} maxLength={40} autoComplete="nickname" onChange={(e) => setName(e.target.value)} autoFocus />
-            </label>
+            <input value={name} maxLength={40} autoComplete="nickname" placeholder={t.nickname} aria-label={t.nickname} onChange={(e) => setName(e.target.value)} autoFocus />
           )}
           {linkCode ? (
-            <>
-              <p className="join-line">{t.joinThisRoom} <strong className="code-inline">{linkCode}</strong></p>
-              <button className="primary big" type="submit" disabled={!nameOk}>{t.joinRoom}</button>
-            </>
+            <button className="primary big" type="submit" disabled={!nameOk}>
+              {t.joinRoom} <strong className="code-inline">{linkCode}</strong>
+            </button>
           ) : (
             <>
               <button className={code.length === 6 ? 'default big' : 'primary big'} type="button" disabled={!nameOk} onClick={() => { remember(); actions.create(name); }}>{t.createRoom}</button>
               <button className="default big" type="button" disabled={!nameOk} onClick={() => { remember(); actions.quick(name); }}>{t.quickJoin}</button>
-              <div className="divider" aria-hidden="true"><span>{t.or}</span></div>
-              <label className="field">
-                <span className="label">{t.roomCode}</span>
-                <input className="code-input" value={code} inputMode="text" autoCapitalize="characters" autoComplete="off" spellCheck={false} onChange={(e) => setCode(cleanCode(e.target.value))} />
-              </label>
-              <button className={code.length === 6 ? 'primary big' : 'default big'} type="submit" disabled={!nameOk || code.length !== 6}>{t.joinRoom}</button>
+              <div className="code-row">
+                <input className="code-input" value={code} placeholder={t.roomCode} aria-label={t.roomCode} inputMode="text" autoCapitalize="characters" autoComplete="off" spellCheck={false} onChange={(e) => setCode(cleanCode(e.target.value))} />
+                <button className={code.length === 6 ? 'primary' : 'default'} type="submit" disabled={!nameOk || code.length !== 6}>{t.joinRoom}</button>
+              </div>
             </>
           )}
           <button className="text" type="button" onClick={() => { setCode(''); setView('menu'); if (linkCode) history.replaceState(null, '', window.location.pathname); }}>{t.back}</button>
@@ -123,7 +117,7 @@ export function Entry({ t, linkCode, actions }: EntryProps) {
   );
 }
 
-// The entry's one ornament: a small board corner with a brass wall between two pawns.
+// The entry's one picture, and its one moment: a brass wall drops between two pawns, which is the whole game.
 function EntryMark() {
   return (
     <svg className="entry-mark" viewBox="0 0 120 64" aria-hidden="true">
@@ -131,7 +125,8 @@ function EntryMark() {
       {Array.from({ length: 12 }, (_, i) => (
         <rect key={i} x={6 + (i % 6) * 18.3} y={6 + Math.floor(i / 6) * 26} width="16" height="24" rx="3" className="mark-cell" />
       ))}
-      <rect x="22" y="30.5" width="58" height="3.6" rx="1.8" className="mark-wall" />
+      {/* Two cells long, like every wall: under the ivory pawn's column and the ebony pawn's, so it blocks both. */}
+      <rect x="42.3" y="30.5" width="34.9" height="3.6" rx="1.8" className="mark-wall" />
       <circle cx="51" cy="18" r="7" className="mark-pawn ivory" />
       <circle cx="69" cy="44" r="7" className="mark-pawn ebony" />
     </svg>

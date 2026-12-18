@@ -56,6 +56,8 @@ What this borrows from coup_online's DESIGN.md is the system, not the look: the 
 
 **The Pawn Colours Stay on the Board Rule.** A pawn colour marks a seat: its pawn, goal edge and swatch. A vermilion button is not a seat.
 
+**The Show, Don't Label Rule.** If the board can draw it, the board draws it. Choices that are things on the board (head count, goal) are pictures of the board, walls in hand are a brass pip with a number, the rules are board pictures with one line each, and a turn's options are the lit square and the wall in a groove. No heading sits on a control that already shows what it is, and nothing gets a subtitle or a label above it. Words stay where a picture can't carry them: names, state ("轮到你", "离线"), errors, and actions with consequences. Every picture still carries its name for screen readers (`aria-label`).
+
 ## Typography
 
 The display serif (system Songti / Noto Serif SC when installed) is used for the product title, the masthead, the result line at game over and the rules heading. Everything else is in the system sans. Nicknames are never serif. Body text is 15px, input text 16px (iOS zooms anything smaller), titles and labels 13px/600 tracked 0.06em, and 12px only for seat meta lines.
@@ -64,9 +66,9 @@ shortcut: no self-hosted serif subset yet (coup ships one); the title falls back
 
 ## Layout
 
-A single centred column, max 640px: header → seats → board → controls. **The board is seen from your chair**: it is rotated so your edge is at the bottom, whatever seat you hold (`src/view.ts`). The board is square and as wide as the column, but never taller than the viewport minus the seats and controls (`100dvh − 300px`). The controls are a sticky bottom sheet (20px top radius, floating shadow) that honours the safe area. It holds the prompt line, then a muted keyboard hint (hidden on touch screens). There is no mode switch and no Confirm: a tap on a lit square steps, and a tap (or a press released) on a groove between squares drops the wall.
+A single centred column, max 640px: header → seats → board → controls. **The board is seen from your chair**: it is rotated so your edge is at the bottom, whatever seat you hold (`src/view.ts`). The board is square and as wide as the column, but never taller than the viewport minus the seats and controls (`100dvh − 300px`). The controls are a sticky bottom sheet (20px top radius, floating shadow) that honours the safe area. It holds one row: a short prompt ("轮到你") on the left, and on the right the legend: the step pictogram and the wall pictogram, each with one word, and their keycaps (arrow cluster, H, V) only where there is a hover pointer. There is no mode switch and no Confirm: a tap on a lit square steps, and a tap (or a press released) on a groove between squares drops the wall.
 
-Entry: the masthead (serif, 48–76px), a subtitle tracked 0.2em, the entry mark, then a 360px form column. Lobby: a left-aligned 520px column. The room code leads at 40px bold in a brass-lo hairline frame, invite actions sit under it, then the roster, then the options and the start button. Start keeps both of its labels in one cell, so its width never changes.
+Entry: the masthead (serif, 48–76px), the entry mark (200px), then a 360px form column. No subtitle. Lobby: a left-aligned 520px column. The room code leads at 40px bold in a brass-lo hairline frame with no label over it, invite actions sit under it, then the roster as four chairs (empty ones dashed, the host's first empty one is "+ 电脑"), then the goal pictures and the start button. Start keeps both of its labels in one cell, so its width never changes.
 
 Inside the Bilibili app the platform's safe area replaces `env(safe-area-inset-*)` on all four sides (`--safe-*`, set from the SDK; coup ADR 0019).
 
@@ -77,16 +79,18 @@ Flat by default. Depth on the board comes from material: walnut frame, darker gr
 ## Components
 
 - **Buttons:** 10px radius, 10px 18px padding, ≥44px tall. Primary is brass. Default is Paper with a hairline. Ghost is transparent with Ink-2 text. Text has no box. Pressing sinks 1px and scales to 0.97 in 70ms, then springs back over 280ms.
-- **Segmented switch:** a Raised track with a Paper thumb, used for players and goal.
-- **Seat:** a Paper card, 14px radius, showing the swatch, the name, "墙 n" with any wins, and the countdown. The seat to move gets a Walnut border and ring; the winner's is Brass-lo. A seat that is out fades to 50%.
+- **Segmented switch:** a Raised track with a Paper thumb, used for players and goal. Its options are pictures (pawn swatches for the head count, a 5×5 board picture for the goal); unselected pictures sit at 50%. No visible heading; the group and each option are named for screen readers.
+- **Board pictures** (`src/Pictures.tsx`): `Mini` draws a few cells with the board's own classes (frame, groove, maple, goal tints, dots, walls, an illegal wall in error red, pawns). Used for the goal switch, the waiting line in the lobby and the rules. Pictograms: the step glyph (a cell with a dot), the wall glyph (four cells with a brass wall), the wall pip, the arrow-key cluster, and `kbd` keycaps.
+- **Icons:** one 24px grid, 1.75 stroke, round ends, currentColor: rules (question mark), sound and mute, close (remove a player), plus (add a computer), host (crown). Icon buttons are 44px square with no box until hover.
+- **Seat:** a Paper card, 14px radius, showing the swatch, the name, a brass wall pip with the walls left (and any wins), and the countdown. The seat to move gets a Walnut border and ring; the winner's is Brass-lo. A seat that is out fades to 50%.
 - **Board:** cells with a 0.07-cell groove. Home squares carry their seat's tint. Your goal squares get a dashed brass outline. Legal destinations are small walnut dots that pop in. A pending move leaves a dashed ghost at the old square.
-- **Dialogs:** native `<dialog>`, Paper, 20px radius, 24px padding, over a warm blurred scrim. Rules go full screen at 768px and below. Escape or a scrim click closes them.
+- **Dialogs:** native `<dialog>`, Paper, 20px radius, 24px padding, over a warm blurred scrim. Rules are five rows, each one or two board pictures (64px tall) beside one line, then a small footnote for board sizes and timers; they go full screen at 768px and below. Escape or a scrim click closes them.
 - **Notice:** an Ink (or Error) bar at the top that drops in. Used for errors, "reconnecting" and "updating".
 
 ## Motion
 
-Pawns slide to their new square over 260ms (ease-out). The latest wall fades in, destinations pop, and the masthead, subtitle, mark and form rise 12px in sequence on load. With reduced motion, every movement becomes a 120ms fade and transitions stop.
+Pawns slide to their new square over 260ms (ease-out). The latest wall fades in, destinations pop, and the masthead, mark and form rise 12px in sequence on load. The entry's one moment: once the mark has risen, its brass wall slots in between the two pawns (scaling out from its centre, 620ms). With reduced motion, every movement becomes a 120ms fade and transitions stop.
 
 ## Sound
 
-Procedural Web Audio only (`src/sound.ts`): a wood knock for a move, a low thunk for a wall, a short brass arpeggio for a win, a soft ping when your turn comes. There is a toggle in the header, and no music.
+Procedural Web Audio only (`src/sound.ts`): a wood knock for a move, a low thunk for a wall, a short brass arpeggio for a win, a soft ping when your turn comes. There is a toggle in the header (the speaker icon), and no music.

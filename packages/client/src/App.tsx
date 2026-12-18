@@ -6,6 +6,7 @@ import { Entry, FilingFooter, type Filing } from './Entry.tsx';
 import { Game } from './Game.tsx';
 import { initialLocale, saveLocale, strings, type Locale } from './i18n.ts';
 import { Lobby } from './Lobby.tsx';
+import { GoalPicture, Icon, Mini } from './Pictures.tsx';
 import { connect, onMessage, send as sendIntent, SESSION_KEY, SESSION_TTL_MS, store, stored, type Session } from './socket.ts';
 import { playMove, playTurn, playWall, playWin, setSoundOn, soundOn } from './sound.ts';
 
@@ -123,8 +124,8 @@ export function App() {
       <header className={`header${room ? '' : ' entry-header'}`}>
         {room && <h1 className="title">{t.title}</h1>}
         <nav className="header-actions">
-          <button className="text" onClick={() => setRulesOpen(true)}>{t.rules}</button>
-          <button className="text" aria-pressed={sound} onClick={() => { setSoundOn(!sound); setSound(!sound); }}>{t.sound}{sound ? '' : ' ✕'}</button>
+          <button className="icon-button" aria-label={t.rules} title={t.rules} onClick={() => setRulesOpen(true)}><Icon name="rules" /></button>
+          <button className="icon-button" aria-label={t.sound} title={t.sound} aria-pressed={sound} onClick={() => { setSoundOn(!sound); setSound(!sound); }}><Icon name={sound ? 'sound' : 'mute'} /></button>
           {!TOY && !room && (
             <button className="text" lang={locale === 'zh' ? 'en' : 'zh-CN'} onClick={() => { const next = locale === 'zh' ? 'en' : 'zh'; saveLocale(next); setLocale(next); }}>
               {t.language}
@@ -155,7 +156,7 @@ export function App() {
           <button className="default" onClick={() => { setConfirmLeave(false); send({ type: 'leaveRoom' }); }}>{t.leave}</button>
         </div>
       </Dialog>
-      <RulesDialog open={rulesOpen} onClose={() => setRulesOpen(false)} title={t.rulesTitle} body={t.rulesBody} close={t.back} />
+      <RulesDialog open={rulesOpen} onClose={() => setRulesOpen(false)} t={t} />
     </div>
   );
 }
@@ -173,12 +174,38 @@ function cue(before: RoomView | null, after: RoomView, me: string | null): void 
   if (b.winner === null && after.seats[b.turn]?.id === me) setTimeout(playTurn, 250);
 }
 
-function RulesDialog({ open, onClose, title, body, close }: { open: boolean; onClose: () => void; title: string; body: string[]; close: string }) {
+// Each rule is a picture of the board first; the line under it only says what the picture can't.
+function RulesDialog({ open, onClose, t }: { open: boolean; onClose: () => void; t: ReturnType<typeof strings> }) {
+  const r = t.ruleLines;
+  const rows: [string, React.ReactNode][] = [
+    [r.turn, <>
+      <Mini w={3} h={3} pawns={[[1, 1, 0]]} dots={[[1, 0], [0, 1], [2, 1], [1, 2]]} />
+      <Mini w={3} h={3} pawns={[[1, 0, 1], [1, 2, 0]]} walls={[{ x: 0, y: 0, o: 'h' }]} />
+    </>],
+    [r.jump, <>
+      <Mini w={3} h={4} pawns={[[1, 3, 0], [1, 2, 1]]} dots={[[1, 1]]} />
+      <Mini w={3} h={4} pawns={[[1, 3, 0], [1, 2, 1]]} walls={[{ x: 0, y: 1, o: 'h' }]} dots={[[0, 2], [2, 2]]} />
+    </>],
+    [r.walls, <>
+      <Mini w={3} h={3} walls={[{ x: 0, y: 0, o: 'h' }, { x: 0, y: 0, o: 'v', bad: true }]} />
+      <Mini w={3} h={3} walls={[{ x: 0, y: 1, o: 'h' }, { x: 1, y: 1, o: 'h', bad: true }]} />
+    </>],
+    [r.seal, <Mini w={4} h={3} pawns={[[0, 2, 2]]} tints={[[0, 0, 2], [1, 0, 2], [2, 0, 2], [3, 0, 2]]} walls={[{ x: 0, y: 1, o: 'h' }, { x: 1, y: 1, o: 'v', bad: true }]} />],
+    [r.goal, <><GoalPicture mode="opposite" /><GoalPicture mode="center" /></>],
+  ];
   return (
     <Dialog open={open} onClose={onClose} className="rules">
-      <h2>{title}</h2>
-      <ol>{body.map((line) => <li key={line}>{line}</li>)}</ol>
-      <button className="default" onClick={onClose}>{close}</button>
+      <h2>{t.rulesTitle}</h2>
+      <ul>
+        {rows.map(([line, picture]) => (
+          <li key={line}>
+            <div className="rule-pictures">{picture}</div>
+            <p>{line}</p>
+          </li>
+        ))}
+      </ul>
+      <p className="rules-small">{r.small}</p>
+      <button className="default" onClick={onClose}>{t.back}</button>
     </Dialog>
   );
 }
