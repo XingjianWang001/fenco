@@ -67,7 +67,13 @@ export function hardComputerTurn(game: GameState, seat: number, random: () => nu
   if (!best.length) return computerTurn(game, seat, random); // only walls the search doesn't list are left
   // Only pick at random within the kind of the best choice: swapping a wall for a step is the costly mistake.
   const kind = best[0].wall >= 0;
-  const pool = best.filter((m) => (m.wall >= 0) === kind);
+  let pool = best.filter((m) => (m.wall >= 0) === kind);
+  // The rival can keep moving while we retrace our steps, so no whole position repeats.
+  // Break search ties by progress along the current maze, including necessary detours.
+  if (!kind && pool.length > 1 && rivals.length === 1) {
+    const shortest = Math.min(...pool.map((m) => maps[seat][m.to]));
+    pool = pool.filter((m) => maps[seat][m.to] === shortest);
+  }
   return checked(turnOf(pool[Math.floor(random() * pool.length)]));
 }
 

@@ -101,6 +101,20 @@ describe('two-pawn race solver', () => {
 });
 
 describe('hard computer', () => {
+  it('advances instead of wandering on tied evaluations at ply 43', () => {
+    const g: GameState = {
+      ...createGame({ players: 2 }), turns: 42, turn: 1, wallsLeft: [6, 0],
+      pawns: [{ x: 2, y: 5 }, { x: 7, y: 5 }],
+      walls: [
+        ...[[3, 1], [3, 6], [5, 6], [2, 5], [4, 5], [3, 2], [1, 2], [0, 1], [5, 2], [7, 1], [5, 1]]
+          .map(([x, y]) => ({ x, y, o: 'h' as const })),
+        { x: 6, y: 3, o: 'v' }, { x: 0, y: 2, o: 'v' }, { x: 0, y: 4, o: 'v' },
+      ],
+    };
+    const turn = hardComputerTurn(g, 1, () => 0.999, { ...exact, maxDepth: 6 });
+    expect(turn).toEqual({ type: 'move', to: { x: 7, y: 6 } });
+  });
+
   it('takes a winning jump and blocks a rival one step from winning', () => {
     const g = { ...createGame({ players: 2 }), pawns: [{ x: 4, y: 2 }, { x: 4, y: 1 }] };
     expect(hardComputerTurn(g, 0, seeded(1), exact)).toEqual({ type: 'move', to: { x: 4, y: 0 } });
