@@ -39,4 +39,4 @@ Toy 版：`VITE_SERVER_URL=https://fenco.davidxjwang.com pnpm build:toy`，产�
 3. 选在没有对局时运行 `.\deploy.cmd -Toy`。服务器重启会结束进行中的对局。所有域名通过 HTTPS 检查后，脚本构建 Toy 包并自动提审。首次以「链接访问」创建 `fenco`，附上 [封面](assets/toy/cover.png) 和 [图标](assets/toy/icon.png)。已有同 slug 作品时只更新包。服务器立即生效，Toy 要等过审，若协议版本变化，期间旧版 Toy 玩家无法进入游戏。
 4. 首次过审后，在 B 站 App 打开 [封锁棋](https://www.bilibili.com/toy/fenco/index.html)，测试昵称授权、创建房间、分享链接和另一台手机扫码进房，再决定是否公开。
 
-杀毒软件（如卡巴斯基）可能把部署脚本复制私钥、连服务器的行为当成木马拦截并删除脚本：把 `scripts/deploy.ps1` 加入受信任再运行。
+部署脚本直接使用 `KeyPath` 指向的 SSH 私钥，不创建临时副本，也不修改文件权限。首次使用前，在 Windows 文件属性的「安全 → 高级」中确认当前用户拥有该文件，禁用继承并仅保留自己的访问权限。若安全软件拦截脚本，请先核对检测报告和 Git 中的脚本内容。

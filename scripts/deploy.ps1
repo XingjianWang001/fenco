@@ -21,7 +21,6 @@ $remoteScript = Join-Path $PSScriptRoot 'deploy-remote.sh'
 $configPath = Join-Path $repoRoot '.deploy-private.local.json'
 $toySlug = 'fenco'
 $toyDist = Join-Path $repoRoot 'packages/client/dist-toy'
-$keyCopy = $null
 $tunnel = $null
 
 function Assert-ExitCode([string]$Step) {
@@ -131,33 +130,32 @@ try {
   $key = Get-Item -LiteralPath $config.KeyPath -ErrorAction Stop
 
   $target = "$($config.User)@$($config.Host)"
-  $keyCopy = Join-Path ([IO.Path]::GetTempPath()) "fenco-$([guid]::NewGuid()).pem"
-  Copy-Item -LiteralPath $key.FullName -Destination $keyCopy
-  $identity = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-  & icacls.exe $keyCopy /inheritance:r /grant:r "${identity}:F" | Out-Null
-  Assert-ExitCode 'Restricting the temporary PEM copy'
+  if ($key.PSIsContainer) { throw 'The PEM path must be a file.' }
+  $keyPath = $key.FullName
 
   $sshOptions = @('-o', 'ConnectTimeout=20', '-o', 'ConnectionAttempts=3', '-o', 'PasswordAuthentication=no',
     '-o', 'ServerAliveInterval=30', '-o', 'ServerAliveCountMax=3')
   Write-Host "Connecting to $target..."
-  & ssh @sshOptions -i $keyCopy $target "mkdir -p .fenco/uploads/$commit && git init -q --bare .fenco/repo.git"
+  & ssh @sshOptions -i $keyPath $target "mkdir -p .fenco/uploads/$commit && git init -q --bare .fenco/repo.git"
   Assert-ExitCode 'Preparing the server release directory'
   Write-Host 'Uploading the release...'
-  # shortcut: paths are single-quoted for git's sh; a quote in the ssh or key path breaks it
-  $env:GIT_SSH_COMMAND = "'$((Get-Command ssh).Source.Replace('\', '/'))' $($sshOptions -join ' ') -i '$($keyCopy.Replace('\', '/'))'"
+  # Git runs this command through sh. Quote paths even when they contain spaces or apostrophes.
+  $sshExe = (Get-Command ssh).Source.Replace('\', '/').Replace("'", "'\''")
+  $sshKey = $keyPath.Replace('\', '/').Replace("'", "'\''")
+  $env:GIT_SSH_COMMAND = "'$sshExe' $($sshOptions -join ' ') -i '$sshKey'"
   & git push "${target}:.fenco/repo.git" "+${commit}:refs/heads/release"
   Assert-ExitCode 'Pushing the release commit'
   Remove-Item Env:GIT_SSH_COMMAND
-  & scp @sshOptions -i $keyCopy $remoteScript "${target}:.fenco/uploads/$commit/"
+  & scp @sshOptions -i $keyPath $remoteScript "${target}:.fenco/uploads/$commit/"
   Assert-ExitCode 'Uploading the deploy script'
   $sites = Join-Path $repoRoot '.private-credits/sites.json'
   if (Test-Path -LiteralPath $sites -PathType Leaf) {
-    & scp @sshOptions -i $keyCopy $sites "${target}:.fenco/uploads/$commit/sites.json"
+    & scp @sshOptions -i $keyPath $sites "${target}:.fenco/uploads/$commit/sites.json"
     Assert-ExitCode 'Uploading the private sites.json'
   }
   Write-Host 'Building and starting the server app...'
   $mode = if ($domain) { 'public' } else { '' }
-  & ssh @sshOptions -tt -i $keyCopy $target "cd && bash .fenco/uploads/$commit/deploy-remote.sh $commit $mode"
+  & ssh @sshOptions -tt -i $keyPath $target "cd && bash .fenco/uploads/$commit/deploy-remote.sh $commit $mode"
   Assert-ExitCode 'Deploying and checking the server'
 
   if ($domain) {
@@ -185,7 +183,7 @@ try {
   }
 
   if ($NoTunnel) { Write-Host 'Deployed privately (no tunnel requested).'; return }
-  $tunnelArgs = @('-N', '-i', ('"' + $keyCopy + '"'), '-o', 'ConnectTimeout=20', '-o', 'PasswordAuthentication=no',
+  $tunnelArgs = @('-N', '-i', ('"' + $keyPath + '"'), '-o', 'ConnectTimeout=20', '-o', 'PasswordAuthentication=no',
     '-o', 'ExitOnForwardFailure=yes', '-L', '127.0.0.1:18890:127.0.0.1:8790', $target)
   $tunnel = Start-Process -FilePath (Get-Command ssh).Source -ArgumentList $tunnelArgs -NoNewWindow -PassThru
   $healthy = $false
@@ -205,5 +203,4 @@ try {
   exit 1
 } finally {
   if ($tunnel -and -not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -ErrorAction SilentlyContinue }
-  if ($keyCopy -and (Test-Path -LiteralPath $keyCopy)) { Remove-Item -LiteralPath $keyCopy -Force }
 }
