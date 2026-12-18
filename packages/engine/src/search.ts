@@ -1,0 +1,259 @@
+import { Board, FAR } from './board.ts';
+
+// Shared by the hard computer's two searches: the static evaluation, wall candidates, and the
+// two-pawn alpha-beta search (Duel). The three- and four-pawn search is in table.ts.
+
+export const WIN = 1e5;
+export const TEMPO = 0.5; // moving next is worth half a step in a race
+/**
+ * Evaluation weights, set from arena runs against the old hard computer (bench/arena.ts, which can
+ * override them with ARENA_TUNING). A wall in hand at 0.4 steps won 73% of 120 games; 0.8 won 83%.
+ * Scaling a wall's worth by the damage it could do now lost badly (22%): that damage is spent by one wall.
+ */
+export const tuning = {
+  wall: 0.8, // a wall in hand, in steps
+  later: 0.5, // a wall threat the other side must answer first counts this much
+  threats: 1, // weight of both sides' best wall threat
+};
+
+export const clock = Date.now; // taken at load, so fake test timers can't stop it
+export class Timeout extends Error {}
+
+/** A turn in board terms: a step to square `to` (`wall` -1), or wall key `wall` (`to` -1). */
+export type Move = { seat: number; to: number; wall: number };
+
+/** Plays `m`; returns what `revert` needs. */
+export function apply(b: Board, m: Move): number {
+  if (m.wall >= 0) {
+    b.place(m.wall);
+    b.left[m.seat]--;
+    return -1;
+  }
+  const from = b.pawns[m.seat];
+  b.pawns[m.seat] = m.to;
+  return from;
+}
+
+export function revert(b: Board, m: Move, from: number): void {
+  if (m.wall >= 0) {
+    b.lift(m.wall);
+    b.left[m.seat]++;
+  } else {
+    b.pawns[m.seat] = from;
+  }
+}
+
+/** Seats still in play other than `seat`, in turn order after it. */
+export function rivalsOf(b: Board, seat: number): number[] {
+  const n = b.pawns.length;
+  return Array.from({ length: n - 1 }, (_, i) => (seat + 1 + i) % n).filter((s) => b.pawns[s] >= 0);
+}
+
+/** True when the seat can step onto its goal right now. */
+export function canWin(b: Board, maps: Int16Array[], seat: number): boolean {
+  return b.steps(seat).some((to) => maps[seat][to] === 0);
+}
+
+/**
+ * Higher is better for `me`: the race against its closest rival, walls in hand, tempo, and with `threats`
+ * the best wall each side could still cash in (counted in full for the side to move).
+ */
+export function staticValue(b: Board, maps: Int16Array[], me: number, rivals: number[], meNext: boolean, threats: boolean): number {
+  const mine = maps[me][b.pawns[me]];
+  let lead = FAR;
+  let leader = rivals[0];
+  let sum = 0;
+  for (const r of rivals) {
+    const d = maps[r][b.pawns[r]];
+    sum += d;
+    if (d < lead || (d === lead && b.left[r] > b.left[leader])) { lead = d; leader = r; }
+  }
+  const { wall, later } = tuning;
+  let value = lead - mine + (meNext ? TEMPO : -TEMPO) + wall * (b.left[me] - b.left[leader]);
+  if (rivals.length > 1) value += 0.01 * sum;
+  if (!threats) return value;
+  const cash = 1 + wall; // placing a wall costs a turn and a wall in hand
+  const attack = b.left[me] > 0 ? Math.max(0, b.threat(leader, maps[leader]) - cash) : 0;
+  const exposed = rivals.some((r) => b.left[r] > 0) ? Math.max(0, b.threat(me, maps[me]) - cash) : 0;
+  return value + tuning.threats * (meNext ? attack - later * exposed : later * attack - exposed);
+}
+
+/** The rivals within two steps of the closest one: the ones worth walling. */
+export function contenders(b: Board, maps: Int16Array[], rivals: number[]): number[] {
+  const d = (r: number) => maps[r][b.pawns[r]];
+  const lead = Math.min(...rivals.map(d));
+  return rivals.filter((r) => d(r) <= lead + 2);
+}
+
+/**
+ * Walls worth trying for `seat`: across the targets' shortest paths, those cutting the most paths first
+ * (and across near-shortest paths too when `wide`), then with `guard` the walls that jam a cut of the
+ * seat's own paths before a rival can make it.
+ */
+export function wallKeys(b: Board, maps: Int16Array[], seat: number, targets: number[], guard: boolean, wide: boolean): number[] {
+  const keys = new Set<number>();
+  for (const t of targets) {
+    for (const k of b.cutOrder(t, maps[t])) keys.add(k);
+    if (wide) b.cutters(t, maps[t], keys, 2);
+  }
+  if (guard) {
+    const threats = new Set<number>();
+    b.cutters(seat, maps[seat], threats);
+    for (const k of threats) for (const j of b.blockers(k)) if (!threats.has(j)) keys.add(j);
+  }
+  return [...keys];
+}
+
+type Choice = Move & { maps: Int16Array[]; score: number; exact?: number };
+
+/** A searched position: its value to `depth`, whether that is exact or a bound, and the best move found. */
+type Entry = { depth: number; value: number; bound: 'exact' | 'lower' | 'upper'; best: number };
+const code = (m: Move) => (m.wall >= 0 ? m.wall : -1 - m.to);
+
+/** Alpha-beta search for two pawns. Values are always from the root's side. */
+export class Duel {
+  deadline = Infinity; // set once the root choices are listed, which must finish
+  private nodes = 0;
+  private readonly b: Board;
+  private readonly root: number;
+  private readonly rival: number;
+  // Transposition table: walls placed in another order, or a deeper iteration, meet the same positions.
+  private readonly table = new Map<string, Entry>();
+  private replyBest = -1; // the refutation lastReply found, for the table
+
+  constructor(b: Board, root: number, rival: number) {
+    this.b = b;
+    this.root = root;
+    this.rival = rival;
+  }
+
+  private tick(): void {
+    if ((++this.nodes & 15) === 0 && clock() > this.deadline) throw new Timeout();
+  }
+
+  /** A side about to move that can step onto its goal has won; otherwise the static value. */
+  private leaf(maps: Int16Array[], rootNext: boolean, ply: number, threats = true): number {
+    if (canWin(this.b, maps, rootNext ? this.root : this.rival)) return rootNext ? WIN - ply : ply - WIN;
+    return staticValue(this.b, maps, this.root, [this.rival], rootNext, threats);
+  }
+
+  private choice(m: Move, maps: Int16Array[], ply: number): Choice {
+    const from = apply(this.b, m);
+    const score = this.leaf(maps, m.seat !== this.root, ply + 1, false);
+    revert(this.b, m, from);
+    return { ...m, maps, score };
+  }
+
+  /** The full static value after choice `c`. */
+  exact(c: Choice, ply: number): number {
+    if (c.exact !== undefined) return c.exact;
+    const from = apply(this.b, c);
+    try {
+      return (c.exact = this.leaf(c.maps, c.seat !== this.root, ply));
+    } finally {
+      revert(this.b, c, from);
+    }
+  }
+
+  /** Every step and the walls worth trying for the side to move (see wallKeys). */
+  children(maps: Int16Array[], rootMoves: boolean, guard: boolean, wide: boolean, ply: number): Choice[] {
+    const b = this.b;
+    const seat = rootMoves ? this.root : this.rival;
+    const out = b.steps(seat).map((to) => this.choice({ seat, to, wall: -1 }, maps, ply));
+    if (b.left[seat] <= 0) return out;
+    for (const wall of wallKeys(b, maps, seat, [rootMoves ? this.rival : this.root], guard, wide)) {
+      this.tick();
+      if (!b.fits(wall)) continue;
+      b.place(wall);
+      const next = b.maps();
+      b.lift(wall);
+      if (next) out.push(this.choice({ seat, to: -1, wall }, next, ply));
+    }
+    return out;
+  }
+
+  /** The root's value after choice `c`, searched `depth` more plies. */
+  score(c: Choice, depth: number, alpha: number, beta: number, ply: number): number {
+    const from = apply(this.b, c);
+    try {
+      return this.value(c.maps, depth, alpha, beta, c.seat !== this.root, ply);
+    } finally {
+      revert(this.b, c, from);
+    }
+  }
+
+  private key(rootMoves: boolean): string {
+    const b = this.b;
+    return `${b.wallsKey()},${b.pawns[this.root]},${b.pawns[this.rival]},${b.left[this.root]},${b.left[this.rival]},${rootMoves ? 1 : 0}`;
+  }
+
+  private value(maps: Int16Array[], depth: number, alpha: number, beta: number, rootMoves: boolean, ply: number): number {
+    this.tick();
+    const now = this.leaf(maps, rootMoves, ply);
+    if (depth === 0 || Math.abs(now) > WIN / 2) return now;
+    const key = this.key(rootMoves);
+    const hit = this.table.get(key);
+    if (hit && hit.depth >= depth) {
+      if (hit.bound === 'exact') return hit.value;
+      if (hit.bound === 'lower' && hit.value >= beta) return hit.value;
+      if (hit.bound === 'upper' && hit.value <= alpha) return hit.value;
+    }
+    const [alpha0, beta0] = [alpha, beta];
+    let best = -1;
+    if (depth === 1 && !rootMoves) {
+      beta = this.lastReply(maps, alpha, beta, ply, hit?.best ?? -1);
+      best = this.replyBest;
+    } else {
+      const list = this.children(maps, rootMoves, depth >= 2, ply <= 1, ply);
+      if (!list.length) return this.value(maps, depth - 1, alpha, beta, !rootMoves, ply + 1); // a forced pass
+      list.sort((a, c) => (rootMoves ? c.score - a.score : a.score - c.score));
+      const first = hit ? list.findIndex((c) => code(c) === hit.best) : -1;
+      if (first > 0) list.unshift(...list.splice(first, 1));
+      for (const c of list) {
+        const v = depth === 1 ? this.exact(c, ply + 1) : this.score(c, depth - 1, alpha, beta, ply + 1);
+        if (rootMoves ? v > alpha : v < beta) best = code(c);
+        if (rootMoves) alpha = Math.max(alpha, v);
+        else beta = Math.min(beta, v);
+        if (alpha >= beta) break;
+      }
+    }
+    const value = rootMoves ? alpha : beta;
+    if (this.table.size > 300_000) this.table.clear();
+    const bound = value <= alpha0 ? 'upper' : value >= beta0 ? 'lower' : 'exact';
+    this.table.set(key, { depth, value, bound, best });
+    return value;
+  }
+
+  /**
+   * The rival's last reply before the leaves: try the walls that cut most of our shortest paths first,
+   * then steps, and stop at the first reply that refutes our move.
+   */
+  private lastReply(maps: Int16Array[], alpha: number, beta: number, ply: number, tryFirst: number): number {
+    const b = this.b;
+    const seat = this.rival;
+    let any = false;
+    this.replyBest = -1;
+    const consider = (m: Move, next: Int16Array[]) => {
+      any = true;
+      const v = this.exact(this.choice(m, next, ply), ply + 1);
+      if (v < beta) { beta = v; this.replyBest = code(m); }
+      return alpha >= beta;
+    };
+    const steps = b.steps(seat);
+    if (tryFirst < -1 && steps.includes(-1 - tryFirst) && consider({ seat, to: -1 - tryFirst, wall: -1 }, maps)) return beta;
+    if (b.left[seat] > 0) {
+      const walls = wallKeys(b, maps, seat, [this.root], false, ply <= 1);
+      if (tryFirst >= 0 && walls.includes(tryFirst)) walls.unshift(...walls.splice(walls.indexOf(tryFirst), 1));
+      for (const wall of walls) {
+        this.tick();
+        if (!b.fits(wall)) continue;
+        b.place(wall);
+        const next = b.maps();
+        b.lift(wall);
+        if (next && consider({ seat, to: -1, wall }, next)) return beta;
+      }
+    }
+    for (const to of steps) if (consider({ seat, to, wall: -1 }, maps)) return beta;
+    return any ? beta : this.value(maps, 0, alpha, beta, true, ply + 1); // a forced pass
+  }
+}

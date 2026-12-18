@@ -1,0 +1,315 @@
+import { targetsOf, type GameState, type Wall } from './game.ts';
+
+// A mutable, array-backed copy of the rules for the hard computer's search.
+// Squares are indexed y * n + x. Walls are keyed `slot * 2 + (vertical ? 1 : 0)`, slot = y * (n - 1) + x.
+
+export const FAR = 9999; // distance from a square that can't reach the goal
+const E = 0, W = 1, S = 2;
+
+// Zobrist numbers per wall key, from a fixed seed so runs repeat.
+const ZOBRIST: Int32Array[] = (() => {
+  let seed = 0x2545f491;
+  const next = () => {
+    seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+    return seed | 0;
+  };
+  const size = 2 * 10 * 10; // enough for an 11x11 board
+  return [Int32Array.from({ length: size }, next), Int32Array.from({ length: size }, next)];
+})();
+
+export class Board {
+  readonly n: number;
+  readonly m: number;
+  readonly cut: Uint8Array; // per square: 1 = wall on its east side, 2 = wall on its south side
+  readonly slot: Uint8Array; // per groove crossing: 0 empty, 1 horizontal, 2 vertical
+  readonly targets: number[][];
+  readonly pawns: number[]; // square per seat, -1 once out
+  readonly left: number[];
+  searches = 0; // breadth-first searches so far, the unit of work a deadline is checked against
+  private hash = [0, 0]; // Zobrist hash of the standing walls
+  private readonly queue: Int32Array;
+  private readonly ahead: Float64Array; // shortest paths from the pawn to each square
+  private readonly behind: Float64Array; // shortest paths from each square to the goal
+  private readonly order: Int32Array;
+  private readonly through: Float64Array; // shortest paths each wall would cut
+  private readonly touched: Int32Array;
+  // Both depend only on the walls (and, for a threat, the pawn's square), so transposed lines share them.
+  private readonly mapCache = new Map<number, Int16Array[]>();
+  private readonly threatCache = new Map<number, Int8Array>();
+
+  constructor(game: GameState) {
+    const n = (this.n = game.size);
+    this.m = n - 1;
+    this.cut = new Uint8Array(n * n);
+    this.slot = new Uint8Array(this.m * this.m);
+    this.queue = new Int32Array(n * n);
+    this.ahead = new Float64Array(n * n);
+    this.behind = new Float64Array(n * n);
+    this.order = new Int32Array(n * n);
+    this.through = new Float64Array(2 * this.m * this.m);
+    this.touched = new Int32Array(2 * this.m * this.m);
+    this.targets = game.pawns.map((_, s) => targetsOf(game, s).map((p) => p.y * n + p.x));
+    this.pawns = game.pawns.map((p) => (p ? p.y * n + p.x : -1));
+    this.left = [...game.wallsLeft];
+    for (const w of game.walls) this.place(this.key(w));
+  }
+
+  key(w: Wall): number {
+    return ((w.y * this.m + w.x) << 1) | (w.o === 'v' ? 1 : 0);
+  }
+
+  wall(key: number): Wall {
+    const s = key >> 1;
+    return { x: s % this.m, y: Math.floor(s / this.m), o: key & 1 ? 'v' : 'h' };
+  }
+
+  /** Every standing wall's key, ascending. */
+  walls(): number[] {
+    const out: number[] = [];
+    for (let s = 0; s < this.slot.length; s++) if (this.slot[s]) out.push((s << 1) | (this.slot[s] - 1));
+    return out;
+  }
+
+  /** The square one step from `i` in direction `d` (east, west, south, north), or -1 past the edge or through a wall. */
+  step(i: number, d: number): number {
+    const n = this.n;
+    switch (d) {
+      case E: return i % n < n - 1 && !(this.cut[i] & 1) ? i + 1 : -1;
+      case W: return i % n > 0 && !(this.cut[i - 1] & 1) ? i - 1 : -1;
+      case S: return i < n * (n - 1) && !(this.cut[i] & 2) ? i + n : -1;
+      default: return i >= n && !(this.cut[i - n] & 2) ? i - n : -1;
+    }
+  }
+
+  /** No overlap or cross with a standing wall; paths are checked separately. */
+  fits(key: number): boolean {
+    const s = key >> 1;
+    const m = this.m;
+    if (this.slot[s]) return false;
+    if (key & 1) return !(s >= m && this.slot[s - m] === 2) && !(s < m * (m - 1) && this.slot[s + m] === 2);
+    return !(s % m > 0 && this.slot[s - 1] === 1) && !(s % m < m - 1 && this.slot[s + 1] === 1);
+  }
+
+  place(key: number): void {
+    this.mark(key, true);
+  }
+
+  lift(key: number): void {
+    this.mark(key, false);
+  }
+
+  private mark(key: number, on: boolean): void {
+    const s = key >> 1;
+    const a = Math.floor(s / this.m) * this.n + (s % this.m);
+    const [b, bit] = key & 1 ? [a + this.n, 1] : [a + 1, 2];
+    this.slot[s] = on ? (key & 1 ? 2 : 1) : 0;
+    this.hash[0] ^= ZOBRIST[0][key];
+    this.hash[1] ^= ZOBRIST[1][key];
+    for (const i of [a, b]) this.cut[i] = on ? this.cut[i] | bit : this.cut[i] & ~bit;
+  }
+
+  /** Squares the seat's pawn may step to. Same rules as legalMoves in game.ts. */
+  steps(seat: number): number[] {
+    const from = this.pawns[seat];
+    const out: number[] = [];
+    if (from < 0) return out;
+    const taken = (i: number) => this.pawns.includes(i);
+    const add = (i: number) => { if (!taken(i) && !out.includes(i)) out.push(i); };
+    for (let d = 0; d < 4; d++) {
+      const next = this.step(from, d);
+      if (next < 0) continue;
+      if (!taken(next)) { add(next); continue; }
+      const behind = this.step(next, d);
+      if (behind >= 0 && !taken(behind)) { add(behind); continue; }
+      for (const side of d < 2 ? [2, 3] : [0, 1]) {
+        const p = this.step(next, side);
+        if (p >= 0) add(p);
+      }
+    }
+    return out;
+  }
+
+  /** Wall-only distance from every square to the nearest of `sources`. */
+  spread(sources: number[]): Int16Array {
+    this.searches++;
+    const n = this.n;
+    const last = n * (n - 1);
+    const cut = this.cut;
+    const out = new Int16Array(n * n).fill(FAR);
+    const q = this.queue;
+    let tail = 0;
+    for (const g of sources) { out[g] = 0; q[tail++] = g; }
+    for (let head = 0; head < tail; head++) {
+      const i = q[head];
+      const d = out[i] + 1;
+      const x = i % n;
+      if (x < n - 1 && !(cut[i] & 1) && out[i + 1] > d) { out[i + 1] = d; q[tail++] = i + 1; }
+      if (x > 0 && !(cut[i - 1] & 1) && out[i - 1] > d) { out[i - 1] = d; q[tail++] = i - 1; }
+      if (i < last && !(cut[i] & 2) && out[i + n] > d) { out[i + n] = d; q[tail++] = i + n; }
+      if (i >= n && !(cut[i - n] & 2) && out[i - n] > d) { out[i - n] = d; q[tail++] = i - n; }
+    }
+    return out;
+  }
+
+  /** The standing walls as one number. */
+  wallsKey(): number {
+    return (this.hash[0] >>> 0) * 0x200000 + (this.hash[1] & 0x1fffff);
+  }
+
+  /** Distance maps to every seat's goal, or null when a wall has sealed an in-play pawn off. Don't modify them. */
+  maps(): Int16Array[] | null {
+    const key = this.wallsKey();
+    let maps = this.mapCache.get(key);
+    if (!maps) {
+      if (this.mapCache.size > 40_000) this.mapCache.clear();
+      maps = this.targets.map((t) => this.spread(t));
+      this.mapCache.set(key, maps);
+    }
+    for (let s = 0; s < this.pawns.length; s++) if (this.pawns[s] >= 0 && maps[s][this.pawns[s]] >= FAR) return null;
+    return maps;
+  }
+
+  /** Calls `visit` with each (of up to two) walls that could stand across the step from `i` in direction `d`. */
+  private across(i: number, d: number, visit: (key: number) => void): void {
+    const x = i % this.n;
+    const y = Math.floor(i / this.n);
+    const m = this.m;
+    const v = d < 2 ? 1 : 0;
+    const [ax, ay, bx, by] = d === E ? [x, y - 1, x, y] : d === W ? [x - 1, y - 1, x - 1, y] : d === S ? [x - 1, y, x, y] : [x - 1, y - 1, x, y - 1];
+    if (ax >= 0 && ay >= 0 && ax < m && ay < m) visit(((ay * m + ax) << 1) | v);
+    if (bx >= 0 && by >= 0 && bx < m && by < m) visit(((by * m + bx) << 1) | v);
+  }
+
+  /** Walls across any step of a route at most `slack` longer than the seat's shortest. Slack 0: walls that touch a shortest path. */
+  cutters(seat: number, map: Int16Array, into: Set<number>, slack = 0): void {
+    const from = this.pawns[seat];
+    const limit = map[from] + slack;
+    const near = slack ? this.spread([from]) : null;
+    const reach = (i: number) => (near ? near[i] : limit - map[i]); // with no slack: a square of the shortest-path DAG
+    const seen = new Uint8Array(this.n * this.n);
+    const stack = [from];
+    seen[from] = 1;
+    while (stack.length) {
+      const i = stack.pop()!;
+      if (map[i] === 0) continue;
+      for (let d = 0; d < 4; d++) {
+        const j = this.step(i, d);
+        if (j < 0 || reach(i) + 1 + map[j] > limit) continue;
+        this.across(i, d, (k) => into.add(k));
+        if (!seen[j]) { seen[j] = 1; stack.push(j); }
+      }
+    }
+  }
+
+  /** Walls that would make `key` unplaceable: the cross on its slot, or an overlap one slot along. */
+  blockers(key: number): number[] {
+    const s = key >> 1;
+    const m = this.m;
+    const out = [key ^ 1];
+    if (key & 1) {
+      if (s >= m) out.push(key - 2 * m);
+      if (s < m * (m - 1)) out.push(key + 2 * m);
+    } else {
+      if (s % m > 0) out.push(key - 2);
+      if (s % m < m - 1) out.push(key + 2);
+    }
+    return out;
+  }
+
+  /**
+   * How many steps one more legal wall could add to the seat's route. A wall can only lengthen the route
+   * if it cuts every shortest path, so count paths through each step and measure only walls that cut them all.
+   */
+  threat(seat: number, map: Int16Array): number {
+    const from = this.pawns[seat];
+    const cells = this.n * this.n;
+    const wk = this.wallsKey();
+    let cache = this.threatCache.get(wk);
+    if (!cache) {
+      if (this.threatCache.size > 40_000) this.threatCache.clear();
+      cache = new Int8Array(this.pawns.length * cells).fill(-1);
+      this.threatCache.set(wk, cache);
+    }
+    const slot = seat * cells + from;
+    if (cache[slot] < 0) cache[slot] = Math.min(127, this.measureThreat(seat, map));
+    return cache[slot];
+  }
+
+  /**
+   * Counts, for each wall across a step of the seat's shortest paths, how many of those paths it cuts.
+   * Leaves the counts in `through` for the `marked` keys listed in `touched`; the caller must zero them.
+   */
+  private countCuts(seat: number, map: Int16Array): { marked: number; total: number } {
+    const from = this.pawns[seat];
+    const { ahead, behind, order, through, touched } = this;
+    ahead.fill(0);
+    // Squares of the shortest-path DAG in order of distance from the pawn, with path counts from it.
+    let count = 0;
+    order[count++] = from;
+    ahead[from] = 1;
+    for (let k = 0; k < count; k++) {
+      const i = order[k];
+      for (let d = 0; d < 4; d++) {
+        const j = this.step(i, d);
+        if (j < 0 || map[j] !== map[i] - 1) continue;
+        if (ahead[j] === 0) order[count++] = j;
+        ahead[j] += ahead[i];
+      }
+    }
+    for (let k = count - 1; k >= 0; k--) {
+      const i = order[k];
+      if (map[i] === 0) { behind[i] = 1; continue; }
+      let paths = 0;
+      for (let d = 0; d < 4; d++) {
+        const j = this.step(i, d);
+        if (j >= 0 && map[j] === map[i] - 1) paths += behind[j];
+      }
+      behind[i] = paths;
+    }
+    let marked = 0;
+    for (let k = 0; k < count; k++) {
+      const i = order[k];
+      if (map[i] === 0) continue;
+      for (let d = 0; d < 4; d++) {
+        const j = this.step(i, d);
+        if (j < 0 || map[j] !== map[i] - 1) continue;
+        const paths = ahead[i] * behind[j];
+        this.across(i, d, (key) => {
+          if (through[key] === 0) touched[marked++] = key;
+          through[key] += paths;
+        });
+      }
+    }
+    return { marked, total: behind[from] };
+  }
+
+  /** Walls across the seat's shortest paths, those cutting the most paths first. */
+  cutOrder(seat: number, map: Int16Array): number[] {
+    if (map[this.pawns[seat]] === 0) return [];
+    const { marked } = this.countCuts(seat, map);
+    const keys = Array.from(this.touched.subarray(0, marked));
+    const share = new Map(keys.map((k) => [k, this.through[k]]));
+    for (const k of keys) this.through[k] = 0;
+    return keys.sort((a, b) => share.get(b)! - share.get(a)!);
+  }
+
+  private measureThreat(seat: number, map: Int16Array): number {
+    const from = this.pawns[seat];
+    const d0 = map[from];
+    if (d0 === 0) return 0;
+    const { marked, total } = this.countCuts(seat, map);
+    const { through, touched } = this;
+    let worst = 0;
+    for (let t = 0; t < marked; t++) {
+      const key = touched[t];
+      const paths = through[key];
+      through[key] = 0;
+      if (paths < total - 0.5 || !this.fits(key)) continue;
+      this.place(key);
+      const d = this.spread(this.targets[seat])[from];
+      if (d < FAR && d - d0 > worst && this.maps()) worst = d - d0;
+      this.lift(key);
+    }
+    return worst;
+  }
+}

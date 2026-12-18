@@ -1,85 +1,154 @@
-import { legalMoves, targetsOf, wallDistance, wallError, type GameState, type Pos, type Turn, type Wall } from './game.ts';
+import { Board } from './board.ts';
+import { computerTurn } from './computer.ts';
+import { solveRace } from './endgame.ts';
+import { legalMoves, mustPass, wallError, type GameState, type Turn } from './game.ts';
+import { clock, contenders, Duel, rivalsOf, Timeout, WIN, type Move } from './search.ts';
+import { Table, type Option } from './table.ts';
 
-// A second wall can extend either end or turn a corner. Limit the search to connected pairs.
-function extensions({ x, y, o }: Wall): Wall[] {
-  const walls: Wall[] = [];
-  for (const sign of [-1, 1]) {
-    walls.push(o === 'h' ? { x: x + 2 * sign, y, o } : { x, y: y + 2 * sign, o });
-    for (const side of [-1, 1]) walls.push({ x: x + sign, y: y + side, o: o === 'h' ? 'v' : 'h' });
-  }
-  return walls;
+// Hard difficulty (docs/spec.md). With two pawns in play: alpha-beta search under a time budget
+// (search.ts), and an exact solution once neither side has a wall left (endgame.ts). With three or
+// four: simulated rounds in which every rival plays for itself (table.ts).
+
+export type HardOptions = {
+  budgetMs?: number;
+  maxDepth?: number;
+  /** positionKey of every position so far this game; choices that repeat one are marked down. */
+  history?: readonly string[];
+  /** Diagnostics: each finished depth with every root choice's value (an upper bound below the best). */
+  onDepth?: (depth: number, choices: { turn: Turn; value: number }[]) => void;
+};
+
+const REPEAT = 0.75; // per earlier visit of the position a choice leads to
+
+/** Identifies a whole position: pawns, walls, walls in hand, and whose turn it is. */
+export function positionKey(game: GameState): string {
+  return keyOf(new Board(game), game.turn);
 }
 
-export function hardComputerTurn(game: GameState, seat: number, random = Math.random): Turn {
-  const rivals = game.pawns.flatMap((p, i) => p && i !== seat ? [i] : []);
-  const goals = game.pawns.map((_, i) => targetsOf(game, i));
-  const distance = (s: GameState, i: number, from = s.pawns[i]!) => wallDistance(s.size, s.walls, from, goals[i]);
-  const moved = (s: GameState, i: number, to: Pos) => ({ ...s, pawns: s.pawns.map((p, j) => i === j ? to : p) });
-  const fenced = (s: GameState, wall: Wall) => ({ ...s, walls: [...s.walls, wall] });
-  // Only the next step uses pawn positions. Beyond that, the other pawns may have moved.
-  function reply(s: GameState, i: number) {
-    let best = Infinity;
-    let to: Pos | undefined;
-    for (const p of legalMoves(s, i)) {
-      const d = distance(s, i, p);
-      if (d < best) { best = d; to = p; }
-    }
-    return { to, steps: 1 + (to ? best : distance(s, i)) };
+function keyOf(b: Board, turn: number): string {
+  return `${b.pawns.join(',')}|${b.walls().join(',')}|${b.left.join(',')}|${turn}`;
+}
+
+/** The hard computer's whole turn for `seat`. Always legal. */
+export function hardComputerTurn(game: GameState, seat: number, random: () => number = Math.random, options: HardOptions = {}): Turn {
+  if (mustPass(game, seat)) return { type: 'pass' };
+  const start = clock();
+  const deadline = start + (options.budgetMs ?? (game.config.players === 2 ? 650 : 750));
+  const b = new Board(game);
+  const maps = b.maps()!;
+  const turnOf = (m: Move): Turn =>
+    m.wall < 0 ? { type: 'move', to: { x: m.to % b.n, y: Math.floor(m.to / b.n) } } : { type: 'wall', wall: b.wall(m.wall) };
+  const checked = (turn: Turn): Turn => {
+    const legal = turn.type === 'move'
+      ? legalMoves(game, seat).some((p) => p.x === turn.to.x && p.y === turn.to.y)
+      : turn.type === 'wall' && !wallError(game, seat, turn.wall);
+    return legal ? turn : computerTurn(game, seat, random);
+  };
+
+  const win = b.steps(seat).find((to) => maps[seat][to] === 0);
+  if (win !== undefined) return checked(turnOf({ seat, to: win, wall: -1 }));
+
+  // Choices that bring back an earlier position are marked down, so a stand-off can't loop forever.
+  const seen = new Map<string, number>();
+  for (const k of options.history ?? []) seen.set(k, (seen.get(k) ?? 0) + 1);
+  const rivals = rivalsOf(b, seat);
+  const penalty = (m: Move): number => {
+    if (!seen.size || m.wall >= 0) return 0; // a wall always makes a new position
+    const from = b.pawns[seat];
+    b.pawns[seat] = m.to;
+    const times = seen.get(keyOf(b, rivals[0])) ?? 0;
+    b.pawns[seat] = from;
+    return REPEAT * times;
+  };
+
+  const best = rivals.length === 1
+    ? duel(b, maps, seat, rivals[0], deadline, penalty, options, turnOf)
+    : table(b, maps, seat, deadline, penalty);
+  if (!best.length) return computerTurn(game, seat, random); // only walls the search doesn't list are left
+  // Only pick at random within the kind of the best choice: swapping a wall for a step is the costly mistake.
+  const kind = best[0].wall >= 0;
+  const pool = best.filter((m) => (m.wall >= 0) === kind);
+  return checked(turnOf(pool[Math.floor(random() * pool.length)]));
+}
+
+/** The best choices against one rival, tied. */
+function duel(
+  b: Board, maps: Int16Array[], seat: number, rival: number, deadline: number,
+  penalty: (m: Move) => number, options: HardOptions, turnOf: (m: Move) => Turn,
+): Move[] {
+  const search = new Duel(b, seat, rival);
+  let root = search.children(maps, true, true, true, 0);
+  if (!root.length) return [];
+  for (const c of root) c.score = search.exact(c, 1) - penalty(c);
+  root.sort((a, c) => c.score - a.score);
+
+  // No walls left on either side: the race is solved exactly. Keep every choice that does best.
+  if (b.left[seat] === 0 && b.left[rival] === 0) {
+    const race = solveRace(b, [seat, rival]);
+    const after = (m: Move) => -race.value(m.to, b.pawns[rival], 1); // the rival moves next
+    const rank = (v: number) => (v > 0 ? 2 * WIN - v : v < 0 ? -2 * WIN - v : 0); // quick wins, slow losses, draws between
+    const top = Math.max(...root.map((c) => rank(after(c))));
+    root = root.filter((c) => rank(after(c)) === top);
+    if (top !== 0) return root;
   }
 
-  const stock = game.wallsLeft[seat];
-  const cost = stock <= 2 ? 0.65 : 0.3;
-  const choices: { turn: Turn; score: number; leader: number; threatened: boolean; response?: Pos; proximity: number }[] = [];
-  function evaluate(s: GameState, turn: Turn) {
-    let closest = Infinity;
-    let leader = rivals[0];
-    let response: Pos | undefined;
-    let total = 0;
-    for (const i of rivals) {
-      const { steps, to } = reply(s, i);
-      total += steps;
-      if (steps < closest) { closest = steps; leader = i; response = to; }
-    }
-    const mine = distance(s, seat);
-    const score = closest - mine + total * 0.001 - (closest === 1 ? 100 : 0) - (turn.type === 'wall' ? cost : 0);
-    const p = s.pawns[leader]!;
-    const proximity = turn.type === 'wall' ? Math.abs(turn.wall.x + 0.5 - p.x) + Math.abs(turn.wall.y + 0.5 - p.y) : 0;
-    choices.push({ turn, score, leader, threatened: closest === 1, response, proximity });
-  }
-  for (const to of legalMoves(game, seat)) {
-    const turn = { type: 'move', to } as const;
-    if (distance(game, seat, to) === 0) return turn;
-    evaluate(moved(game, seat, to), turn);
-  }
-  if (stock > 0) {
-    for (let x = 0; x < game.size - 1; x++) {
-      for (let y = 0; y < game.size - 1; y++) {
-        for (const o of ['h', 'v'] as const) {
-          const wall = { x, y, o };
-          if (!wallError(game, seat, wall)) evaluate(fenced(game, wall), { type: 'wall', wall });
-        }
+  let best: Move[] = root.filter((c) => c.score >= root[0].score - 1e-9);
+  search.deadline = deadline;
+  for (let depth = 2; depth <= (options.maxDepth ?? 12) && root.length > 1; depth += 2) {
+    const values = new Map<Move, number>();
+    let top = -Infinity;
+    const tied: Move[] = [];
+    try {
+      for (const c of root) {
+        // Search ties exactly, so equal choices can be picked at random.
+        const floor = top - 1e-6;
+        const mark = penalty(c);
+        const v = search.score(c, depth - 1, floor + mark, Infinity, 1) - mark;
+        values.set(c, v);
+        if (v <= floor) continue;
+        if (v > top + 1e-9) { top = v; tied.length = 0; }
+        tied.push(c);
       }
+    } catch (e) {
+      if (e instanceof Timeout) break;
+      throw e;
     }
+    best = tied;
+    root.sort((a, c) => values.get(c)! - values.get(a)!);
+    options.onDepth?.(depth, root.map((c) => ({ turn: turnOf(c), value: values.get(c)! })));
+    if (Math.abs(top) > WIN / 2) break;
   }
-  if (!choices.length) return { type: 'pass' };
+  return best;
+}
 
-  // Predict the leader's fastest reply, then discount any extra gain over just stepping next turn.
-  if (stock >= 2) {
-    const candidates = choices.filter((c) => c.turn.type === 'wall' && c.response && !c.threatened)
-      .sort((a, b) => b.score - a.score || a.proximity - b.proximity).slice(0, 10);
-    for (const c of candidates) {
-      if (c.turn.type !== 'wall') continue;
-      const s = moved(fenced(game, c.turn.wall), c.leader, c.response!);
-      const margin = (state: GameState) => Math.min(...rivals.map((i) => distance(state, i))) - distance(state, seat);
-      const before = margin(s);
-      let gain = 0;
-      for (const wall of extensions(c.turn.wall)) {
-        if (!wallError(s, seat, wall)) gain = Math.max(gain, margin(fenced(s, wall)) - before);
-      }
-      c.score += 0.65 * Math.max(0, gain - 1 - cost);
-    }
+/** The best choices with two or more rivals, tied. */
+function table(b: Board, maps: Int16Array[], seat: number, deadline: number, penalty: (m: Move) => number): Move[] {
+  const search = new Table(b, seat);
+  const rivals = rivalsOf(b, seat);
+  const root = search.options(maps, seat, contenders(b, maps, rivals), true, true);
+  if (!root.length) return [];
+  search.deadline = deadline;
+  const pick = (values: Map<Option, number>): Move[] => {
+    const top = Math.max(...values.values());
+    return [...values].filter(([, v]) => v >= top - 1e-9).map(([m]) => m);
+  };
+  const once = new Map<Option, number>();
+  try {
+    for (const m of root) once.set(m, search.value(m, 1) - penalty(m));
+  } catch (e) {
+    if (!(e instanceof Timeout)) throw e;
+    // Out of time in the first pass: anything unvalued counts as nothing.
+    if (!once.size) return root.slice(0, 1);
+    return pick(once);
   }
-  const best = Math.max(...choices.map((c) => c.score));
-  const tied = choices.filter((c) => c.score >= best - 1e-9);
-  return tied[Math.floor(random() * tied.length)].turn;
+  // A second round for the best few, while time allows.
+  const ranked = [...once].sort((a, c) => c[1] - a[1]).slice(0, 6).map(([m]) => m);
+  const twice = new Map<Option, number>();
+  try {
+    for (const m of ranked) twice.set(m, search.value(m, 2) - penalty(m));
+  } catch (e) {
+    if (!(e instanceof Timeout)) throw e;
+    return pick(once);
+  }
+  return pick(twice);
 }

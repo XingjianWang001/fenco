@@ -20,6 +20,7 @@ pnpm install
 pnpm build:client && pnpm dev:server   # http://localhost:8790
 pnpm test && pnpm typecheck
 pnpm ui-check [out-dir]                # 自带服务器和无头 Chrome，跑一局单人、开一个多人房，存截图
+node packages/engine/bench/arena.ts    # 困难电脑对旧版困难、普通和各种陪练，多线程跑几百局，打印胜率和耗时（要几分钟）
 ```
 
 Toy 版：`VITE_SERVER_URL=https://fenco.davidxjwang.com pnpm build:toy`，产物在 `packages/client/dist-toy`。
