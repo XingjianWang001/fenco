@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { applyTurn, computerTurn, hardComputerTurn, createGame, forfeit, type GameState, type Turn } from '@fenco/engine';
+import { applyTurn, computerTurn, hardComputerTurn, createGame, forfeit, positionKey, type GameState, type Turn } from '@fenco/engine';
 import {
   DEFAULT_OPTIONS, DISCONNECT_GRACE_MS, isValidNickname, MAX_SEATS, TURN_TIMEOUT_MS,
   type ErrorCode, type Options, type RoomView,
@@ -30,9 +30,14 @@ export interface RoomHooks {
   onRemoved?(room: Room, player: Player): void;
 }
 
+/** A hard computer's turn; `history` holds positionKey of every position so far this game. */
+export type Think = (game: GameState, seat: number, history: readonly string[]) => Turn | Promise<Turn>;
+
 export interface RoomOptions {
   computerDelayMs?: number;
   random?: () => number;
+  /** Defaults to searching on the calling thread; the server passes worker threads (brain.ts). */
+  think?: Think;
 }
 
 const newId = () => randomBytes(6).toString('hex');
@@ -49,6 +54,7 @@ export class Room {
   private deadline: number | null = null;
   private pausedMs: number | null = null;
   private turnTimer: ReturnType<typeof setTimeout> | undefined;
+  private history: string[] = []; // positionKey of every position this game, so computers can avoid loops
   private readonly graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(readonly code: string, private readonly hooks: RoomHooks, private readonly config: RoomOptions = {}) {}
@@ -156,6 +162,7 @@ export class Room {
     const n = this.players.length as 2 | 3 | 4;
     this.seats = this.players.map(({ id, name, isComputer }) => ({ id, name, isComputer }));
     this.game = createGame({ players: n, ...this.options }, this.gameNumber % n); // rematches rotate the first move clockwise
+    this.history = [positionKey(this.game)];
     this.gameNumber++;
     this.pausedMs = null;
     this.resetVotes();
@@ -241,6 +248,7 @@ export class Room {
       const seat = this.seats.findIndex((s) => s.id === p.id);
       const wasTurn = this.game!.turn === seat;
       this.game = forfeit(this.game!, seat);
+      this.history.push(positionKey(this.game));
       this.afterTurn(wasTurn);
     }
     this.resetVotes();
@@ -256,6 +264,7 @@ export class Room {
     const next = applyTurn(this.game!, this.game!.turn, turn);
     if ('error' in next) throw new ClientError('illegalTurn');
     this.game = next;
+    this.history.push(positionKey(next));
     this.afterTurn(true);
     this.changed();
   }
@@ -282,13 +291,37 @@ export class Room {
     const game = this.game!;
     const seat = game.turn;
     const player = this.players.find((p) => p.id === this.seats[seat].id);
+    const delay = this.config.computerDelayMs ?? 900;
+    // The normal strategy also plays a human's turn when their clock runs out.
     const auto = () => {
-      if (this.game !== game) return;
-      const choose = player?.isComputer && this.options.difficulty === 'hard' ? hardComputerTurn : computerTurn;
-      this.apply(choose(game, seat, this.config.random));
+      if (this.game === game) this.apply(computerTurn(game, seat, this.config.random));
     };
-    if (!player || player.isComputer) {
-      this.turnTimer = setTimeout(auto, this.config.computerDelayMs ?? 900);
+    if (player?.isComputer && this.options.difficulty === 'hard') {
+      // Think while the delay runs; play once both are done.
+      let chosen: Turn | null = null;
+      let due = false;
+      const play = () => {
+        if (!chosen || !due || this.game !== game) return;
+        try {
+          this.apply(chosen);
+        } catch (e) {
+          console.error('hard computer chose an illegal turn; playing the normal strategy', e);
+          auto();
+        }
+      };
+      const think = this.config.think ?? ((g, s, history) => hardComputerTurn(g, s, this.config.random, { history }));
+      const thought = think(game, seat, [...this.history]);
+      if (thought instanceof Promise) {
+        thought.then((turn) => { chosen = turn; }, (e) => {
+          console.error('hard computer failed; playing the normal strategy', e);
+          chosen = computerTurn(game, seat, this.config.random);
+        }).then(play);
+      } else {
+        chosen = thought;
+      }
+      this.turnTimer = setTimeout(() => { due = true; play(); }, delay);
+    } else if (!player || player.isComputer) {
+      this.turnTimer = setTimeout(auto, delay);
     } else if (player.connected) {
       const ms = this.pausedMs ?? TURN_TIMEOUT_MS;
       this.pausedMs = null;

@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DISCONNECT_GRACE_MS, TURN_TIMEOUT_MS } from '@fenco/shared';
-import { Room } from './room.ts';
+import type { Turn } from '@fenco/engine';
+import { Room, type RoomOptions } from './room.ts';
 
 const hooks = () => ({ onChange: vi.fn(), onEmpty: vi.fn(), onRemoved: vi.fn() });
 const rooms: Room[] = [];
-const newRoom = (h = hooks()) => {
-  const r = new Room('ABC123', h, { computerDelayMs: 100, random: () => 0 });
+const newRoom = (h = hooks(), options: RoomOptions = {}) => {
+  const r = new Room('ABC123', h, { computerDelayMs: 100, random: () => 0, ...options });
   rooms.push(r);
   return r;
 };
@@ -67,7 +68,38 @@ describe('Room', () => {
     room.game!.pawns = [{ x: 4, y: 3 }, { x: 4, y: 0 }];
     room.playTurn(host.id, { type: 'move', to: { x: 4, y: 2 } });
     vi.advanceTimersByTime(100);
-    expect(room.game!.pawns[1]).toEqual({ x: 5, y: 0 }); // avoids giving seat 0 a winning jump
+    expect(room.game!.turn).toBe(0);
+    expect(room.game!.pawns[1]).not.toEqual({ x: 4, y: 1 }); // the normal strategy would hand seat 0 a winning jump
+  });
+
+  it('plays what a hard computer thought only once the delay is up, with the game so far', async () => {
+    let answer: (turn: Turn) => void = () => {};
+    const think = vi.fn(() => new Promise<Turn>((resolve) => { answer = resolve; }));
+    const room = newRoom(hooks(), { think });
+    const host = room.addHuman('Ann', 's1');
+    room.addComputer(host.id);
+    room.setOptions(host.id, { mode: 'opposite', difficulty: 'hard' });
+    room.start(host.id);
+    room.playTurn(host.id, { type: 'move', to: { x: 4, y: 7 } });
+    expect(think).toHaveBeenCalledTimes(1);
+    expect((think.mock.calls[0] as unknown[])[2]).toHaveLength(2); // the start and after the host's step
+    answer({ type: 'move', to: { x: 4, y: 1 } });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(room.game!.turn).toBe(1);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(room.game!.pawns[1]).toEqual({ x: 4, y: 1 });
+  });
+
+  it('falls back to the normal strategy when a hard computer fails to think', async () => {
+    const room = newRoom(hooks(), { think: () => Promise.reject(new Error('worker died')) });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const host = room.addHuman('Ann', 's1');
+    room.addComputer(host.id);
+    room.setOptions(host.id, { mode: 'opposite', difficulty: 'hard' });
+    room.start(host.id);
+    room.playTurn(host.id, { type: 'move', to: { x: 4, y: 7 } });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(room.game!.turn).toBe(0);
   });
 
   it('lets computers move on their own after a short delay', () => {

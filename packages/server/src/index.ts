@@ -5,6 +5,7 @@ import { extname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Server, type Socket } from 'socket.io';
 import { parseClientIntent, PROTOCOL_VERSION, VERSION_MISMATCH, type ClientIntent, type ErrorCode } from '@fenco/shared';
+import { Brains } from './brain.ts';
 import { ClientError, pickQuickJoinRoom, Room, type Player, type RoomOptions } from './room.ts';
 
 const PORT = Number(process.env.PORT ?? 8790);
@@ -13,8 +14,12 @@ const CLIENT_DIST = join(fileURLToPath(new URL('.', import.meta.url)), '../../cl
 const MAX_ROOMS = 500;
 // Toy Edition pages live on these Bilibili origins and connect cross-origin (coup ADR 0019). TOY_ORIGINS overrides for local checks.
 const TOY_ORIGINS = (process.env.TOY_ORIGINS ?? 'https://www.bilibili.com,https://www.bilibilitoy.com').split(',');
-// Test-only: ui checks shorten the computer's think time.
-const roomOptions: RoomOptions = process.env.COMPUTER_DELAY_MS ? { computerDelayMs: Number(process.env.COMPUTER_DELAY_MS) } : {};
+// Hard computers think on worker threads. Test-only: ui checks shorten the computer's think time.
+const brains = new Brains();
+const roomOptions: RoomOptions = {
+  think: brains.think,
+  ...(process.env.COMPUTER_DELAY_MS ? { computerDelayMs: Number(process.env.COMPUTER_DELAY_MS) } : {}),
+};
 
 const rooms = new Map<string, Room>();
 
