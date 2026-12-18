@@ -163,6 +163,8 @@ async function main() {
   // Solo: two players
   await click('^单人模式$');
   await waitFor('.segmented');
+  await click('^困难$');
+  await waitFor('[aria-labelledby="seg-电脑难度"] button:last-child[aria-checked="true"]');
   await shot('2-solo-setup');
   await click('^开始$');
   await waitFor('.board');
@@ -195,8 +197,26 @@ async function main() {
 
   // Turn 2: a press-and-release on a groove between squares drops a wall at once
   const boardPoint = (x, y) => evaluate(`(() => { const p = new DOMPoint(${x}, ${y}).matrixTransform(document.querySelector('.board').getScreenCTM()); return [p.x, p.y]; })()`);
+  const escape = async () => {
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await waitFor('.board:not(:has(.wall.preview)) .destination');
+  };
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86 });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86 });
+  await waitFor('.board .wall.preview');
+  await escape();
+
+  const [x, y] = await boardPoint(1.3, 5.04);
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+  await waitFor('.board .wall.preview');
+  await escape();
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+  await sleep(150);
+  if (!(await evaluate(`!!document.querySelector('.controls.mine')`))) throw new Error('Esc still submitted the wall');
+  if (await evaluate(`!!document.querySelector('.board .wall.preview')`)) throw new Error('Wall preview returned after Esc');
   await watchTurn();
-  await tap(...(await boardPoint(1.3, 5.04)));
+  await tap(x, y);
   await sleep(150);
   await shot('5-solo-wall');
   await myTurnAgain('computer reply 2');
@@ -232,6 +252,8 @@ async function main() {
   await withTimeout((async () => { while ((await evaluate(`document.querySelectorAll('.roster li').length`)) < 2) await sleep(100); })(), STEP_TIMEOUT_MS, 'bot joins');
   await click('^加电脑玩家$');
   await withTimeout((async () => { while ((await evaluate(`document.querySelectorAll('.roster li').length`)) < 3) await sleep(100); })(), STEP_TIMEOUT_MS, 'computer joins');
+  await click('^困难$');
+  await waitFor('[aria-labelledby="seg-电脑难度"] button:last-child[aria-checked="true"]');
   await click('^中心$');
   await waitFor('.lobby-options [aria-checked="true"]');
   await sleep(300);

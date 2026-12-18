@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { hardComputerTurn } from './hard.ts';
 import { computerTurn, selfPlay } from './computer.ts';
 import { createGame, type Config, type Wall } from './game.ts';
 
@@ -48,5 +49,24 @@ describe('computer', () => {
   it('walls a rival who is about to win', () => {
     const g = { ...createGame({ players: 2 }), pawns: [{ x: 4, y: 8 }, { x: 4, y: 7 }] };
     expect(computerTurn(g, 0, seeded(1)).type).toBe('wall');
+  });
+});
+
+describe('hard computer', () => {
+  it('avoids handing the opponent a winning jump', () => {
+    const g = { ...createGame({ players: 2 }), pawns: [{ x: 4, y: 8 }, { x: 4, y: 6 }] };
+    expect(hardComputerTurn(g, 0, () => 0)).toEqual({ type: 'move', to: { x: 5, y: 8 } });
+  });
+
+  it('sets up a long barrier when it can extend it, but saves its last wall', () => {
+    const g = { ...createGame({ players: 2 }), pawns: [{ x: 4, y: 6 }, { x: 4, y: 1 }] };
+    expect(hardComputerTurn(g, 1, () => 0)).toEqual({ type: 'wall', wall: { x: 3, y: 0, o: 'h' } });
+    expect(hardComputerTurn({ ...g, wallsLeft: [10, 1] }, 1).type).toBe('move');
+  });
+
+  it('takes a winning jump and blocks a rival one step from winning', () => {
+    const g = { ...createGame({ players: 2 }), pawns: [{ x: 4, y: 2 }, { x: 4, y: 1 }] };
+    expect(hardComputerTurn(g, 0)).toEqual({ type: 'move', to: { x: 4, y: 0 } });
+    expect(hardComputerTurn({ ...g, pawns: [{ x: 4, y: 5 }, { x: 2, y: 7 }] }, 0).type).toBe('wall');
   });
 });

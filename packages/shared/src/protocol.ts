@@ -9,7 +9,7 @@ export const TURN_TIMEOUT_MS = 45_000;
 export const DISCONNECT_GRACE_MS = 60_000;
 export const MAX_SEATS = 4;
 
-export type Options = { mode: Mode };
+export type Options = { mode: Mode; difficulty?: 'normal' | 'hard' };
 export const DEFAULT_OPTIONS: Options = { mode: 'opposite' };
 
 export type ClientIntent =
@@ -32,7 +32,9 @@ const isOptionalString = (v: unknown): v is string | undefined => v === undefine
 function parseOptions(raw: unknown): Options | null {
   const r = (raw ?? {}) as Record<string, unknown>;
   if (r.mode !== 'opposite' && r.mode !== 'center') return null;
-  return { mode: r.mode };
+  if (r.difficulty === undefined) return { mode: r.mode }; // older v2 clients play normal
+  if (r.difficulty !== 'normal' && r.difficulty !== 'hard') return null;
+  return { mode: r.mode, difficulty: r.difficulty };
 }
 
 function parsePos(raw: unknown): Pos | null {

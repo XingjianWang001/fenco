@@ -1,6 +1,6 @@
 import { applyTurn, legalMoves, mustPass, targetsOf, wallDistance, wallError, type GameState, type Turn, type Wall } from './game.ts';
 
-// shortcut: one greedy strength (step along the shortest path, or wall the leader when that gains more); tune and add strengths with self-play later.
+// Normal difficulty and human timeouts use the greedy strategy.
 
 /** A seat's wall-only distance from its pawn to its nearest target; Infinity once the seat is out. */
 export function raceDistance(state: GameState, seat: number, walls = state.walls): number {

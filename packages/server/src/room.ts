@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { applyTurn, computerTurn, createGame, forfeit, type GameState, type Turn } from '@fenco/engine';
+import { applyTurn, computerTurn, hardComputerTurn, createGame, forfeit, type GameState, type Turn } from '@fenco/engine';
 import {
   DEFAULT_OPTIONS, DISCONNECT_GRACE_MS, isValidNickname, MAX_SEATS, TURN_TIMEOUT_MS,
   type ErrorCode, type Options, type RoomView,
@@ -284,7 +284,8 @@ export class Room {
     const player = this.players.find((p) => p.id === this.seats[seat].id);
     const auto = () => {
       if (this.game !== game) return;
-      this.apply(computerTurn(game, seat, this.config.random));
+      const choose = player?.isComputer && this.options.difficulty === 'hard' ? hardComputerTurn : computerTurn;
+      this.apply(choose(game, seat, this.config.random));
     };
     if (!player || player.isComputer) {
       this.turnTimer = setTimeout(auto, this.config.computerDelayMs ?? 900);

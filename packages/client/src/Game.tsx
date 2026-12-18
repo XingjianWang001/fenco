@@ -17,7 +17,7 @@ export function seatName(room: RoomView, seat: number, me: string, t: Strings): 
   const s = room.seats[seat];
   if (!s) return '';
   if (s.id === me) return t.you;
-  return s.isComputer ? t.computer(s.name) : s.name;
+  return s.isComputer ? t.computer(s.name) + (room.options.difficulty === 'hard' ? ' · ' + t.hard : '') : s.name;
 }
 
 export function Game({ room, me, t, deadline, send }: GameProps) {
@@ -205,7 +205,12 @@ function Table({ room, game, me, mySeat, turns, myTurn, t, send }: TableProps) {
     let handled = true;
     if ((key === 'h' || key === 'v') && canWall) keyWallAt(key);
     else if (key === 'r' && keyWall) keyWallAt(o === 'h' ? 'v' : 'h');
-    else if (key === 'Escape') { setJump(null); setKeyWall(false); setWall(null); }
+    else if (key === 'Escape') {
+      dragging.current = null; // Ignore the rest of this drag, including pointerup.
+      setJump(null);
+      setKeyWall(false);
+      setWall(null);
+    }
     else if (d && keyWall) keyWallAt(o, d);
     else if (d && canMove) stepKey(d);
     else if ((key === 'Enter' || key === ' ') && keyWall && wall) drop(wall);

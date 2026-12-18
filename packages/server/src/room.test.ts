@@ -48,6 +48,28 @@ describe('Room', () => {
     expect(room.view().remainingMs).toBe(TURN_TIMEOUT_MS);
   });
 
+  it('uses hard strategy for computers only, even in a hard room', () => {
+    const room = newRoom();
+    room.startSolo('s1', 2, { mode: 'opposite', difficulty: 'hard' });
+    room.game!.pawns = [{ x: 4, y: 8 }, { x: 4, y: 6 }];
+    vi.advanceTimersByTime(TURN_TIMEOUT_MS);
+    expect(room.game!.pawns[0]).toEqual({ x: 4, y: 7 }); // normal timeout allows the jump
+    vi.advanceTimersByTime(100);
+    expect(room.game!.winner).toBe(1);
+  });
+
+  it('uses the selected strategy for a computer in the lobby', () => {
+    const room = newRoom();
+    const host = room.addHuman('Ann', 's1');
+    room.addComputer(host.id);
+    room.setOptions(host.id, { mode: 'opposite', difficulty: 'hard' });
+    room.start(host.id);
+    room.game!.pawns = [{ x: 4, y: 3 }, { x: 4, y: 0 }];
+    room.playTurn(host.id, { type: 'move', to: { x: 4, y: 2 } });
+    vi.advanceTimersByTime(100);
+    expect(room.game!.pawns[1]).toEqual({ x: 5, y: 0 }); // avoids giving seat 0 a winning jump
+  });
+
   it('lets computers move on their own after a short delay', () => {
     const room = newRoom();
     const me = room.startSolo('s1', 3, { mode: 'center' });

@@ -33,6 +33,12 @@ export function Segmented<T extends string | number>({ label, value, options, on
   );
 }
 
+export function Difficulty({ t, options, onChange }: { t: Strings; options: Options; onChange: (options: Options) => void }) {
+  return <Segmented label={t.difficulty} value={options.difficulty ?? 'normal'}
+    options={(['normal', 'hard'] as const).map((value) => ({ value, label: t[value], picture: t[value] }))}
+    onChange={(difficulty) => onChange({ ...options, difficulty })} />;
+}
+
 // Room codes arrive pasted, spaced, or inside a whole Invite Link: keep the six hex characters.
 export function cleanCode(raw: string): string {
   const fromLink = raw.match(/room=([0-9a-f]{6})/i)?.[1];
@@ -43,7 +49,7 @@ export function Entry({ t, linkCode, actions }: EntryProps) {
   const [view, setView] = useState<'menu' | 'solo' | 'multi'>(linkCode ? 'multi' : 'menu');
   const saved = stored<{ seats: number; options: Options }>(SOLO_KEY);
   const [seats, setSeats] = useState(saved?.seats ?? 2);
-  const [options, setOptions] = useState<Options>({ mode: saved?.options?.mode ?? DEFAULT_OPTIONS.mode });
+  const [options, setOptions] = useState<Options>({ mode: saved?.options?.mode ?? DEFAULT_OPTIONS.mode, difficulty: saved?.options?.difficulty === 'hard' ? 'hard' : 'normal' });
   const [name, setName] = useState(stored<string>(NAME_KEY) ?? '');
   const [code, setCode] = useState(linkCode ?? '');
   const nameOk = TOY || isValidNickname(name);
@@ -70,6 +76,7 @@ export function Entry({ t, linkCode, actions }: EntryProps) {
           {seats >= 3 && (
             <Segmented label={t.mode} value={options.mode} options={[{ value: 'opposite', label: t.opposite }, { value: 'center', label: t.center }]} onChange={(mode) => setOptions({ ...options, mode })} />
           )}
+          <Difficulty t={t} options={options} onChange={setOptions} />
           <button className="primary big" type="submit">{t.start}</button>
           <button className="text" type="button" onClick={() => setView('menu')}>{t.back}</button>
         </form>
