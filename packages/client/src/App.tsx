@@ -6,6 +6,7 @@ import { Entry, FilingFooter, type Filing } from './Entry.tsx';
 import { Game } from './Game.tsx';
 import { initialLocale, saveLocale, strings, type Locale } from './i18n.ts';
 import { Lobby } from './Lobby.tsx';
+import { Replay } from './Log.tsx';
 import { GoalPicture, Icon, Mini } from './Pictures.tsx';
 import { connect, onMessage, send as sendIntent, SESSION_KEY, SESSION_TTL_MS, store, stored, type Session } from './socket.ts';
 import { playMove, playTurn, playWall, playWin, setSoundOn, soundOn } from './sound.ts';
@@ -20,6 +21,9 @@ export function App() {
   const [connected, setConnected] = useState(true);
   const [updating, setUpdating] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
+  const inGame = Boolean(room?.game && me);
+  useEffect(() => { if (!inGame) setLogOpen(false); }, [inGame]); // a later game opens with it closed
   const [sound, setSound] = useState(soundOn);
   const socketRef = useRef<Socket | null>(null);
   const previous = useRef<RoomView | null>(null);
@@ -124,6 +128,7 @@ export function App() {
       <header className={`header${room ? '' : ' entry-header'}`}>
         {room && <h1 className="title">{t.title}</h1>}
         <nav className="header-actions">
+          {inGame && <button className="icon-button" aria-label={t.log} title={t.log} onClick={() => setLogOpen(true)}><Icon name="log" /></button>}
           <button className="icon-button" aria-label={t.rules} title={t.rules} onClick={() => setRulesOpen(true)}><Icon name="rules" /></button>
           <button className="icon-button" aria-label={t.sound} title={t.sound} aria-pressed={sound} onClick={() => { setSoundOn(!sound); setSound(!sound); }}><Icon name={sound ? 'sound' : 'mute'} /></button>
           {!TOY && !room && (
@@ -157,6 +162,10 @@ export function App() {
         </div>
       </Dialog>
       <RulesDialog open={rulesOpen} onClose={() => setRulesOpen(false)} t={t} />
+      <Dialog open={logOpen && inGame} onClose={() => setLogOpen(false)} className="replay">
+        {/* Mounted only while open, so it always opens on the latest turn. */}
+        {logOpen && room?.game && me && <Replay room={room} me={me} t={t} onClose={() => setLogOpen(false)} />}
+      </Dialog>
     </div>
   );
 }

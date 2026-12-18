@@ -15,6 +15,8 @@ export interface BoardProps {
   pendingMove: Pos | null;
   pendingWall: { wall: Wall; legal: boolean } | null;
   label: string;
+  /** Where a seat's pawn stood before the turn being shown (replay), drawn as a ghost. */
+  trail?: { seat: number; from: Pos } | null;
   onCell?: (model: Pos) => void;
   /** Pointer at a point measured in view cells: a mouse hovering, a press, or a drag while pressed. */
   onPoint?: (px: number, py: number, phase: 'hover' | 'press' | 'drag') => void;
@@ -201,6 +203,10 @@ export function Board(props: BoardProps) {
           </g>
         );
       })}
+      {props.trail && (() => {
+        const from = v(props.trail.from);
+        return <circle className={`ghost seat-${SEAT_COLORS[props.trail.seat]}`} cx={from.x + 0.5} cy={from.y + 0.5} r={0.3} />;
+      })()}
       {pendingMove && mySeat !== null && game.pawns[mySeat] && (() => {
         const from = v(game.pawns[mySeat]!);
         return <circle className={`ghost seat-${SEAT_COLORS[mySeat]}`} cx={from.x + 0.5} cy={from.y + 0.5} r={0.3} />;

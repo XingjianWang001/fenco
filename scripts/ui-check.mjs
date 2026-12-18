@@ -121,6 +121,8 @@ async function main() {
   await cdp('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 2, mobile });
   await cdp('Page.enable');
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('fenco_locale', ${JSON.stringify(JSON.stringify(process.env.LOCALE ?? 'zh'))})` });
+  // Uncaught page errors (React reports render crashes here too), read back at the end and on a failed step.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__errors = []; addEventListener('error', (e) => window.__errors.push(String(e.error?.stack ?? e.message)));` });
   const errors = [];
   await cdp('Runtime.enable');
 
@@ -193,6 +195,7 @@ async function main() {
   const myTurnAgain = (label) => withTimeout(evaluate('window.__turnBack'), STEP_TIMEOUT_MS, label).catch(async (e) => {
     await shot(`fail-${label.replace(/\W+/g, '-')}`);
     console.log('prompt at failure:', await text('.prompt'), '| notice:', await text('.notice'));
+    console.log('page errors:', await evaluate(`window.__errors ?? []`));
     throw e;
   });
 
@@ -242,6 +245,32 @@ async function main() {
   await shot('6-solo-after-computer');
   const mine = await evaluate(`document.querySelector('.seat.self .walls')?.getAttribute('aria-label') ?? ''`);
   if (mine !== '墙 8') throw new Error(`expected 8 walls left after placing two, saw "${mine}"`);
+
+  // The replay: three turns each so far, ours first. Step back, jump by a little board, play, copy as text.
+  await click('^棋谱$');
+  await waitFor('dialog.replay[open] .filmstrip .log-board');
+  const count = () => text('.replay-count');
+  const expectCount = async (want, what) => withTimeout((async () => { while ((await count()) !== want) await sleep(50); })(), 4000, `${what}: replay at ${want}`);
+  const labels = await evaluate(`[...document.querySelectorAll('.filmstrip .log-board')].map((b) => b.getAttribute('aria-label'))`);
+  if (labels.length !== 6 || !labels[0].includes('你') || !labels[2].includes('墙')) throw new Error(`unexpected game record: ${JSON.stringify(labels)}`);
+  await expectCount('6/6', 'opens on the latest turn');
+  for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
+  await expectCount('5/6', 'left arrow right after opening');
+  await click('^上一步$');
+  await expectCount('4/6', 'previous');
+  await evaluate(`document.querySelectorAll('.filmstrip button')[1].click()`);
+  await expectCount('2/6', 'jump to a turn');
+  await sleep(400);
+  await shot('6b-replay');
+  await click('^播放$');
+  await expectCount('4/6', 'autoplay');
+  await click('^暂停$');
+  await evaluate(`void (navigator.clipboard.writeText = async (s) => { window.__copied = s; })`);
+  await click('^复制文字$');
+  const copied = (await evaluate('window.__copied ?? ""')).split('\n');
+  if (copied.length !== 8 || !copied[2].startsWith('1. 你：')) throw new Error(`unexpected copied record: ${JSON.stringify(copied)}`);
+  await evaluate(`document.querySelector('dialog.replay .replay-head .icon-button').click()`);
+  await waitFor('dialog.replay:not([open])');
 
   // Leave and open a multiplayer room; a bot joins by Room Code
   await click('^离开$');

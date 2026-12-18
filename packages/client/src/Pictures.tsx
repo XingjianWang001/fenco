@@ -3,7 +3,7 @@ import { SEAT_COLORS } from './Board.tsx';
 
 // Small pieces of the real board, drawn with the board's own classes, so a picture explains a rule in the board's own terms.
 
-const GAP = 0.07;
+export const GAP = 0.07;
 
 type Cell = [x: number, y: number];
 type Piece = [x: number, y: number, seat: number];
@@ -130,10 +130,16 @@ export function ArrowKeys() {
 }
 
 // Interface icons: one 24px grid, 1.75 stroke, round ends.
-export function Icon({ name }: { name: 'rules' | 'sound' | 'mute' | 'close' | 'host' | 'plus' }) {
+export function Icon({ name }: { name: 'rules' | 'log' | 'clock' | 'prev' | 'next' | 'play' | 'pause' | 'sound' | 'mute' | 'close' | 'host' | 'plus' }) {
   return (
     <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
       {name === 'rules' && <><circle cx="12" cy="12" r="9" /><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.5v.6" /><circle className="fill" cx="12" cy="16.9" r="1.1" /></>}
+      {name === 'log' && <><path d="M9.5 7h10M9.5 12h10M9.5 17h10" /><circle className="fill" cx="5" cy="7" r="1.1" /><circle className="fill" cx="5" cy="12" r="1.1" /><circle className="fill" cx="5" cy="17" r="1.1" /></>}
+      {name === 'clock' && <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>}
+      {name === 'prev' && <path d="M14.5 6.5L9 12l5.5 5.5" />}
+      {name === 'next' && <path d="M9.5 6.5L15 12l-5.5 5.5" />}
+      {name === 'play' && <path className="fill" d="M8.5 6.2v11.6a.8.8 0 0 0 1.2.7l9.3-5.8a.8.8 0 0 0 0-1.4L9.7 5.5a.8.8 0 0 0-1.2.7z" />}
+      {name === 'pause' && <path d="M9 6.5v11M15 6.5v11" />}
       {(name === 'sound' || name === 'mute') && <path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" />}
       {name === 'sound' && <><path d="M15.5 9a4 4 0 0 1 0 6" /><path d="M18 6.5a7.6 7.6 0 0 1 0 11" /></>}
       {name === 'mute' && <path d="M16 9.5l5 5M21 9.5l-5 5" />}

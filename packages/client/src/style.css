@@ -411,10 +411,58 @@ dialog.rules li p { margin: 0; font-size: 15px; line-height: 1.6; }
 .rule-pictures { display: flex; align-items: flex-end; gap: 8px; }
 .rule-pictures .mini { height: 64px; width: auto; }
 .rules-small { margin: 0 0 20px; padding-top: 16px; border-top: 1px solid var(--divider); font-size: 13px; line-height: 1.7; color: var(--ink-2); }
+/* Replay: the full board stepped through, a scrubber, the transport, and every turn as a little board to jump to */
+dialog.replay { width: min(640px, calc(100vw - 32px)); max-height: 94dvh; padding: 16px 20px 20px; }
+.replay-body { --chrome: 320px; display: flex; flex-direction: column; gap: 12px; }
+.replay-head { display: flex; align-items: center; gap: 4px; margin-right: -8px; }
+.replay-head h2 { font-family: var(--serif); font-size: 22px; font-weight: 600; margin: 0 auto 0 0; }
+.replay-text { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--linen); color: var(--ink); font: inherit; font-size: 13px; line-height: 1.6; resize: vertical; }
+.replay-board { width: min(100%, calc(94dvh - 32px - var(--chrome))); margin: 0 auto; }
+.replay-board .board { touch-action: auto; }
+.replay-now { display: flex; align-items: center; gap: 8px; min-height: 24px; font-size: 15px; }
+.replay-who { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.replay-late { display: inline-flex; color: var(--ink-2); }
+.replay-late .icon { width: 18px; height: 18px; }
+.replay-count { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ink-2); }
+.replay-count span { font-weight: 400; color: var(--ink-3); }
+.replay-scrub { --p: 100%; width: 100%; height: 28px; min-height: 0; margin: -4px 0; padding: 0; border: none; border-radius: 0; background: none; cursor: pointer; appearance: none; -webkit-appearance: none; }
+.replay-scrub:focus { box-shadow: none; }
+.replay-scrub:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: var(--r-sm); }
+.replay-body:focus { outline: none; }
+.replay-scrub::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--walnut) var(--p), var(--raised) var(--p)); box-shadow: inset 0 0 0 1px var(--divider); }
+.replay-scrub::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--walnut) var(--p), var(--raised) var(--p)); box-shadow: inset 0 0 0 1px var(--divider); }
+.replay-scrub::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -8px; border-radius: 50%; background: var(--walnut); border: 3px solid var(--paper); box-shadow: 0 1px 3px oklch(0.3 0.05 50 / 0.35); }
+.replay-scrub::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--walnut); border: 3px solid var(--paper); box-shadow: 0 1px 3px oklch(0.3 0.05 50 / 0.35); }
+.replay-scrub:disabled { cursor: default; opacity: 0.45; }
+.replay-transport { display: flex; justify-content: center; align-items: center; gap: 20px; }
+button.play { width: 56px; height: 56px; padding: 0; border-radius: 50%; display: grid; place-items: center; }
+button.play .icon { width: 24px; height: 24px; }
+.filmstrip { list-style: none; margin: 0 -20px; padding: 6px 20px 8px; display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: var(--hairline) transparent; }
+.filmstrip li { flex: none; width: 64px; scroll-snap-align: center; }
+button.thumb { position: relative; display: block; width: 100%; min-height: 0; padding: 0; border: none; border-radius: 7px; background: none; }
+button.thumb:hover:not(:disabled) { background: none; }
+button.thumb:hover .log-board { filter: brightness(1.04); }
+button.thumb[aria-current='step'] { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--walnut); }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.log-board { display: block; width: 100%; height: auto; }
+.log-board .board-bed { fill: color-mix(in oklch, var(--groove) 30%, var(--maple)); }
+.log-board .wall { stroke-width: 0.08; }
+.log-board .wall.old { fill: color-mix(in oklch, var(--brass) 70%, var(--maple)); stroke: none; }
+.log-board .pawn-body { stroke: oklch(0.25 0.04 50 / 0.7); stroke-width: 0.08; }
+.log-board .pawn.still { opacity: 0.4; }
+.log-ghost { fill: none; stroke: var(--ink); stroke-width: 0.1; stroke-dasharray: 0.16 0.11; opacity: 0.7; }
+.log-late { position: absolute; top: -4px; right: -4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--paper); color: var(--ink-2); box-shadow: 0 1px 2px oklch(0.4 0.05 55 / 0.25); }
+.log-late .icon { width: 14px; height: 14px; stroke-width: 2.2; }
+.log-word { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); padding: 0 6px; border-radius: var(--r-sm); background: var(--paper); font-size: 12px; line-height: 18px; color: var(--ink-2); white-space: nowrap; }
 dialog.confirm { width: min(400px, calc(100vw - 32px)); }
 dialog.confirm p { margin: 0 0 16px; line-height: 1.6; }
 
 @media (max-width: 768px) {
+  dialog.replay { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; padding: calc(12px + var(--safe-top)) calc(16px + var(--safe-right)) calc(16px + var(--safe-bottom)) calc(16px + var(--safe-left)); }
+  .replay-board { width: min(100%, calc(100dvh - var(--chrome) - var(--safe-top) - var(--safe-bottom))); }
+  .filmstrip { margin-inline: -16px; padding-inline: 16px; }
+  .replay-body { min-height: 100%; }
+  .replay-now { margin-top: auto; } /* the board at the top, everything you press together at the bottom, under the thumb */
   dialog.rules { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; padding: calc(24px + var(--safe-top)) calc(20px + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(20px + var(--safe-left)); }
 }
 @media (max-width: 420px) {
