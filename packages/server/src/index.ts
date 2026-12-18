@@ -110,6 +110,7 @@ function newRoom(): Room {
     onChange: (r) => io.to(r.code).emit('room', { room: r.view() }),
     onEmpty: (r) => rooms.delete(r.code),
     onRemoved: (r, p) => detach(io.sockets.sockets.get(p.socketId), r.code, 'removed'),
+    onLog: (r, line) => console.log(`${new Date().toISOString()} room ${r.code} ${line}`),
   }, roomOptions);
   return room;
 }

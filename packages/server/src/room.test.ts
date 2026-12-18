@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DISCONNECT_GRACE_MS, TURN_TIMEOUT_MS } from '@fenco/shared';
 import type { Turn } from '@fenco/engine';
-import { Room, type RoomOptions } from './room.ts';
+import { Room, type RoomHooks, type RoomOptions } from './room.ts';
 
 const hooks = () => ({ onChange: vi.fn(), onEmpty: vi.fn(), onRemoved: vi.fn() });
 const rooms: Room[] = [];
-const newRoom = (h = hooks(), options: RoomOptions = {}) => {
+const newRoom = (h: RoomHooks = hooks(), options: RoomOptions = {}) => {
   const r = new Room('ABC123', h, { computerDelayMs: 100, random: () => 0, ...options });
   rooms.push(r);
   return r;
@@ -171,5 +171,50 @@ describe('Room', () => {
     const a = full.addHuman('A', 's1');
     for (let i = 0; i < 3; i++) full.addComputer(a.id);
     expect(() => full.join('Eve', 's9')).toThrow('roomFull');
+  });
+});
+
+describe('game record', () => {
+  it('records each turn with its seat, a timeout, and a seat that leaves', () => {
+    const h = hooks();
+    const onLog = vi.fn();
+    const room = newRoom({ ...h, onLog });
+    const a = room.addHuman('Ann', 's1');
+    const b = room.addHuman('Bo', 's2');
+    room.addHuman('Cy', 's3');
+    room.start(a.id);
+    expect(room.view().log).toEqual([]);
+    room.playTurn(a.id, { type: 'move', to: { x: 5, y: 9 } });
+    room.playTurn(b.id, { type: 'wall', wall: { x: 3, y: 4, o: 'v' } });
+    vi.advanceTimersByTime(TURN_TIMEOUT_MS); // Cy's clock runs out
+    room.leave(b.id);
+    const log = room.view().log;
+    expect(log.slice(0, 2)).toEqual([
+      { type: 'move', seat: 0, from: { x: 5, y: 10 }, to: { x: 5, y: 9 } },
+      { type: 'wall', seat: 1, wall: { x: 3, y: 4, o: 'v' } },
+    ]);
+    expect(log[2]).toMatchObject({ seat: 2, timedOut: true });
+    expect(log[3]).toEqual({ type: 'forfeit', seat: 1 });
+    const lines = onLog.mock.calls.map(([, line]) => line as string);
+    expect(lines[0]).toBe('#1 start 3p opposite normal: 0:"Ann" 1:"Bo" 2:"Cy"');
+    expect(lines[1]).toBe('#1 1 0:"Ann" m5,9 from 5,10');
+    expect(lines[2]).toBe('#1 2 1:"Bo" w3,4v');
+    expect(lines[3]).toMatch(/^#1 3 2:"Cy" \S+.* timeout$/);
+    expect(lines[4]).toBe('#1 4 1:"Bo" forfeit');
+  });
+
+  it('logs the result and starts a fresh record for a rematch', () => {
+    const onLog = vi.fn();
+    const room = newRoom({ ...hooks(), onLog });
+    const a = room.addHuman('Ann', 's1');
+    room.addComputer(a.id);
+    room.start(a.id);
+    room.game!.pawns = [{ x: 4, y: 1 }, { x: 0, y: 0 }];
+    room.playTurn(a.id, { type: 'move', to: { x: 4, y: 0 } });
+    expect(room.view().log).toHaveLength(1);
+    expect(onLog.mock.calls.at(-1)![1]).toBe('#1 won by 0:"Ann" after 1 turns');
+    room.rematch(a.id);
+    expect(room.view().log).toEqual([]);
+    expect(onLog.mock.calls.at(-1)![1]).toBe('#2 start 2p opposite normal: 0:"Ann" 1:"1"(cpu)');
   });
 });

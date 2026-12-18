@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { applyTurn, computerTurn, hardComputerTurn, createGame, forfeit, positionKey, type GameState, type Turn } from '@fenco/engine';
 import {
   DEFAULT_OPTIONS, DISCONNECT_GRACE_MS, isValidNickname, MAX_SEATS, TURN_TIMEOUT_MS,
-  type ErrorCode, type Options, type RoomView,
+  type ErrorCode, type LogEntry, type Options, type RoomView,
 } from '@fenco/shared';
 
 export class ClientError extends Error {
@@ -28,6 +28,8 @@ export interface RoomHooks {
   onEmpty(room: Room): void;
   /** A player was taken out of the room by someone else or by the server (grace ran out). */
   onRemoved?(room: Room, player: Player): void;
+  /** One line for the server log: a game starting, each entry of its record, its result. */
+  onLog?(room: Room, line: string): void;
 }
 
 /** A hard computer's turn; `history` holds positionKey of every position so far this game. */
@@ -55,6 +57,7 @@ export class Room {
   private pausedMs: number | null = null;
   private turnTimer: ReturnType<typeof setTimeout> | undefined;
   private history: string[] = []; // positionKey of every position this game, so computers can avoid loops
+  private log: LogEntry[] = [];
   private readonly graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(readonly code: string, private readonly hooks: RoomHooks, private readonly config: RoomOptions = {}) {}
@@ -163,7 +166,10 @@ export class Room {
     this.seats = this.players.map(({ id, name, isComputer }) => ({ id, name, isComputer }));
     this.game = createGame({ players: n, ...this.options }, this.gameNumber % n); // rematches rotate the first move clockwise
     this.history = [positionKey(this.game)];
+    this.log = [];
     this.gameNumber++;
+    const d = this.options.difficulty ?? 'normal';
+    this.say(`start ${n}p ${this.game.config.mode} ${d}: ${this.seats.map((_, i) => this.who(i)).join(' ')}`);
     this.pausedMs = null;
     this.resetVotes();
     this.scheduleTurn();
@@ -219,6 +225,7 @@ export class Room {
       seats: this.seats,
       remainingMs: this.deadline === null ? null : Math.max(0, this.deadline - Date.now()),
       gameNumber: this.gameNumber,
+      log: this.log,
     };
   }
 
@@ -247,6 +254,7 @@ export class Room {
     if (this.running) {
       const seat = this.seats.findIndex((s) => s.id === p.id);
       const wasTurn = this.game!.turn === seat;
+      if (seat >= 0 && !this.game!.out[seat]) this.record({ type: 'forfeit', seat });
       this.game = forfeit(this.game!, seat);
       this.history.push(positionKey(this.game));
       this.afterTurn(wasTurn);
@@ -260,19 +268,43 @@ export class Room {
     if (this.hostId === p.id) this.hostId = this.humans()[0].id;
   }
 
-  private apply(turn: Turn): void {
-    const next = applyTurn(this.game!, this.game!.turn, turn);
+  private apply(turn: Turn, timedOut = false): void {
+    const seat = this.game!.turn;
+    const from = this.game!.pawns[seat];
+    const next = applyTurn(this.game!, seat, turn);
     if ('error' in next) throw new ClientError('illegalTurn');
     this.game = next;
     this.history.push(positionKey(next));
+    const late = timedOut ? { timedOut: true as const } : {};
+    this.record(
+      turn.type === 'move' ? { type: 'move', seat, from: { ...from! }, to: { x: turn.to.x, y: turn.to.y }, ...late }
+      : turn.type === 'wall' ? { type: 'wall', seat, wall: { x: turn.wall.x, y: turn.wall.y, o: turn.wall.o }, ...late }
+      : { type: 'pass', seat, ...late },
+    );
     this.afterTurn(true);
     this.changed();
+  }
+
+  private record(entry: LogEntry): void {
+    this.log.push(entry);
+    this.say(`${this.log.length} ${this.who(entry.seat)} ${logText(entry)}`);
+  }
+
+  private say(line: string): void {
+    this.hooks.onLog?.(this, `#${this.gameNumber} ${line}`);
+  }
+
+  /** A seat for the server log: its index, name, and whether a computer played it. */
+  private who(seat: number): string {
+    const s = this.seats[seat];
+    return `${seat}:${JSON.stringify(s?.name ?? '?')}${s?.isComputer ? '(cpu)' : ''}`;
   }
 
   private afterTurn(turnMoved: boolean): void {
     if (this.game!.winner !== null) {
       const winner = this.players.find((p) => p.id === this.seats[this.game!.winner!].id);
       if (winner) winner.score++;
+      this.say(`won by ${this.who(this.game!.winner)} after ${this.game!.turns} turns`);
       this.deadline = null;
       this.pausedMs = null;
       clearTimeout(this.turnTimer);
@@ -293,8 +325,8 @@ export class Room {
     const player = this.players.find((p) => p.id === this.seats[seat].id);
     const delay = this.config.computerDelayMs ?? 900;
     // The normal strategy also plays a human's turn when their clock runs out.
-    const auto = () => {
-      if (this.game === game) this.apply(computerTurn(game, seat, this.config.random));
+    const auto = (timedOut = false) => {
+      if (this.game === game) this.apply(computerTurn(game, seat, this.config.random), timedOut);
     };
     if (player?.isComputer && this.options.difficulty === 'hard') {
       // Think while the delay runs; play once both are done.
@@ -321,13 +353,24 @@ export class Room {
       }
       this.turnTimer = setTimeout(() => { due = true; play(); }, delay);
     } else if (!player || player.isComputer) {
-      this.turnTimer = setTimeout(auto, delay);
+      this.turnTimer = setTimeout(() => auto(), delay);
     } else if (player.connected) {
       const ms = this.pausedMs ?? TURN_TIMEOUT_MS;
       this.pausedMs = null;
       this.deadline = Date.now() + ms;
-      this.turnTimer = setTimeout(auto, ms); // out of time: the computer plays this turn for them
+      this.turnTimer = setTimeout(() => auto(true), ms); // out of time: the computer plays this turn for them
     }
+  }
+}
+
+/** An entry in the server log, in the engine's 0-based (x,y) and the bench's notation: m4,7 · w3,4h · pass. */
+function logText(e: LogEntry): string {
+  const late = 'timedOut' in e && e.timedOut ? ' timeout' : '';
+  switch (e.type) {
+    case 'move': return `m${e.to.x},${e.to.y} from ${e.from.x},${e.from.y}${late}`;
+    case 'wall': return `w${e.wall.x},${e.wall.y}${e.wall.o}${late}`;
+    case 'pass': return `pass${late}`;
+    case 'forfeit': return 'forfeit';
   }
 }
 

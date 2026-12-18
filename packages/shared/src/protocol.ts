@@ -1,4 +1,4 @@
-import type { GameState, Mode, Pos, Turn } from '@fenco/engine';
+import type { GameState, Mode, Pos, Turn, Wall } from '@fenco/engine';
 import { isValidNickname } from './nickname.ts';
 
 // The client sends this when it connects; a mismatch shows an "updating" notice (coup ADR 0019: Toy updates wait for review).
@@ -112,6 +112,13 @@ export interface RoomPlayer {
   wantsRematch: boolean;
 }
 
+/** One line of the game record, in model coordinates. `timedOut`: the player's clock ran out and the normal computer played it. */
+export type LogEntry =
+  | { type: 'move'; seat: number; from: Pos; to: Pos; timedOut?: true }
+  | { type: 'wall'; seat: number; wall: Wall; timedOut?: true }
+  | { type: 'pass'; seat: number; timedOut?: true }
+  | { type: 'forfeit'; seat: number };
+
 export interface RoomView {
   code: string;
   solo: boolean;
@@ -124,6 +131,8 @@ export interface RoomView {
   /** Milliseconds left on the current human turn; null when no clock runs (computer turn, paused, game over). */
   remainingMs: number | null;
   gameNumber: number;
+  /** Every turn of the current game in order, and every seat that left it; empty before the first game. */
+  log: LogEntry[];
 }
 
 export type ServerMessage =

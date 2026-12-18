@@ -32,6 +32,7 @@ Toy 版：`VITE_SERVER_URL=https://fenco.davidxjwang.com pnpm build:toy`，产�
 1. 在仓库根目录建 `.deploy-private.local.json`（git 忽略）：`{"Host": "…", "User": "ubuntu", "KeyPath": "…pem", "Domain": "fenco.davidxjwang.com,fenco.surwhy.com"}`。不写 `Domain` 就是私有部署，只在服务器本机 127.0.0.1:8790 监听，脚本开 SSH 隧道到 `http://127.0.0.1:18890`。
 2. 备案号放在 `.private-credits/sites.json`（git 忽略，格式同 coup），部署时一起上传，`/api/site` 按访问域名返回，网站版入口底部显示。
 3. 运行 `.\deploy.cmd`：发布当前 HEAD（未提交的改动不会带上），在服务器上构建、替换容器、检查 `/healthz`，再逐个检查各域名的 https。
+4. 对局记录在服务器日志里：在服务器的部署目录运行 `docker compose logs app | grep 'room ABC123'`，每局有开局、每一步（`m4,7` 走到、`w3,4h` 放墙，引擎 0 起坐标，同 `bench/arena.ts`）和结果各一行。
 
 ### Toy 版
 
