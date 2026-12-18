@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { homesOf, targetsOf, type GameState, type Pos, type Wall } from '@fenco/engine';
+import { homeOf, targetsOf, type GameState, type Pos, type Wall } from '@fenco/engine';
 import { cellToModel, cellToView, wallToView } from './view.ts';
 
 export const SEAT_COLORS = ['ivory', 'ebony', 'vermilion', 'celadon'] as const;
@@ -9,15 +9,19 @@ export interface BoardProps {
   /** Quarter turns that put the viewer's edge at the bottom. */
   turns: number;
   mySeat: number | null;
-  selectedPawn: number | null;
+  /** The viewer's pawn is the one about to move. */
+  selected: boolean;
   destinations: Pos[];
-  pendingMove: { pawn: number; to: Pos } | null;
+  pendingMove: Pos | null;
   pendingWall: { wall: Wall; legal: boolean } | null;
   label: string;
   onCell?: (model: Pos) => void;
-  /** Pointer at a point measured in view cells; `down` is true on press, false while dragging. */
-  onPoint?: (px: number, py: number, down: boolean) => void;
-  onKeyDown?: (e: React.KeyboardEvent) => void;
+  /** Pointer at a point measured in view cells: a mouse hovering, a press, or a drag while pressed. */
+  onPoint?: (px: number, py: number, phase: 'hover' | 'press' | 'drag') => void;
+  /** The press that started on the board ends here. */
+  onRelease?: (px: number, py: number) => void;
+  /** A hovering mouse left the board. */
+  onLeave?: () => void;
 }
 
 const activate = (fn: () => void) => (e: React.KeyboardEvent) => {
@@ -29,6 +33,45 @@ const activate = (fn: () => void) => (e: React.KeyboardEvent) => {
 
 const GAP = 0.07; // half the groove width, in cells
 
+type GoalShape = { key: string; seat: number; rect?: { x: number; y: number }; points?: string };
+
+/** Each seat's goal squares in view coordinates, tinted in its colour. A corner square shared by two goal
+ *  edges is split along the diagonal through the board corner, each half touching its own edge. */
+function goalShapes(game: GameState, size: number, view: (p: Pos) => Pos): GoalShape[] {
+  const owners = new Map<string, number[]>();
+  game.sides.forEach((_, seat) => {
+    if (game.out[seat]) return;
+    for (const c of targetsOf(game, seat).map(view)) {
+      const k = `${c.x},${c.y}`;
+      owners.set(k, [...(owners.get(k) ?? []), seat]);
+    }
+  });
+  const lo = GAP;
+  const hi = 1 - GAP;
+  const shapes: GoalShape[] = [];
+  for (const [k, seats] of owners) {
+    const [x, y] = k.split(',').map(Number);
+    if (seats.length === 1) {
+      shapes.push({ key: k, seat: seats[0], rect: { x, y } });
+      continue;
+    }
+    // Outer corner O sits on the board corner; inner corner I is opposite it.
+    const ox = x === size - 1 ? hi : lo;
+    const oy = y === size - 1 ? hi : lo;
+    const ix = lo + hi - ox;
+    const iy = lo + hi - oy;
+    for (const seat of seats.slice(0, 2)) {
+      const edgeCell = targetsOf(game, seat).map(view).find((c) => c.x !== x || c.y !== y)!;
+      // The seat's edge runs horizontally when its other goal squares share this row.
+      const horizontal = edgeCell.y === y;
+      const p = horizontal ? { x: ix, y: oy } : { x: ox, y: iy };
+      const pts = [[ox, oy], [p.x, p.y], [ix, iy]].map(([a, b]) => `${x + a},${y + b}`).join(' ');
+      shapes.push({ key: `${k}-${seat}`, seat, points: pts });
+    }
+  }
+  return shapes;
+}
+
 function wallRect(w: Wall) {
   // A wall spans two cells along its groove, centred on the crossing (x+1, y+1).
   const long = 2 - 2 * GAP;
@@ -39,7 +82,7 @@ function wallRect(w: Wall) {
 }
 
 export function Board(props: BoardProps) {
-  const { game, turns, mySeat, selectedPawn, destinations, pendingMove, pendingWall, onCell, onPoint } = props;
+  const { game, turns, mySeat, selected, destinations, pendingMove, pendingWall, onCell, onPoint, onRelease, onLeave } = props;
   const { size } = game;
   const svgRef = useRef<SVGSVGElement>(null);
   const pressed = useRef(false);
@@ -59,37 +102,50 @@ export function Board(props: BoardProps) {
     if (onPoint) {
       pressed.current = true;
       (e.target as Element).setPointerCapture?.(e.pointerId);
-      onPoint(p.x, p.y, true);
+      onPoint(p.x, p.y, 'press');
     } else if (onCell && p.x >= 0 && p.y >= 0 && p.x < size && p.y < size) {
       onCell(cellToModel({ x: Math.floor(p.x), y: Math.floor(p.y) }, size, turns));
     }
   };
   const onPointerMove = (e: React.PointerEvent) => {
-    if (!pressed.current || !onPoint) return;
+    if (!onPoint || (!pressed.current && e.pointerType !== 'mouse')) return;
     const p = toCells(e);
-    if (p) onPoint(p.x, p.y, false);
+    if (p) onPoint(p.x, p.y, pressed.current ? 'drag' : 'hover');
   };
-  const release = () => {
+  const onPointerUp = (e: React.PointerEvent) => {
+    if (!pressed.current) return;
+    pressed.current = false;
+    const p = toCells(e);
+    if (p) onRelease?.(p.x, p.y);
+  };
+  const cancel = () => {
     pressed.current = false;
   };
 
-  const homes = game.sides.map((side, seat) => ({ seat, cells: homesOf(side, size, game.config.pawns) }));
-  const myTargets = mySeat === null ? [] : targetsOf(game, mySeat);
+  // Goal edges carry their seat's colour; in centre mode the shared centre is the goal, so the start squares do instead.
+  const goals = game.config.mode === 'opposite' ? goalShapes(game, size, v) : [];
+  const homes = game.config.mode === 'center' ? game.sides.map((side) => v(homeOf(side, size))) : [];
+  // The viewer's goal: one outline around the far edge (or the centre square).
+  const goal = mySeat === null ? [] : targetsOf(game, mySeat).map(v);
+  const goalBox = goal.length ? {
+    x: Math.min(...goal.map((p) => p.x)), y: Math.min(...goal.map((p) => p.y)),
+    w: Math.max(...goal.map((p) => p.x)) - Math.min(...goal.map((p) => p.x)) + 1,
+    h: Math.max(...goal.map((p) => p.y)) - Math.min(...goal.map((p) => p.y)) + 1,
+  } : null;
   const center = (size - 1) / 2;
 
   return (
     <svg
       ref={svgRef}
-      className={`board${onPoint ? ' placing' : ''}${onCell ? ' choosing' : ''}`}
+      className={`board${onCell ? ' choosing' : ''}`}
       viewBox={`${-0.32} ${-0.32} ${size + 0.64} ${size + 0.64}`}
-      role={onPoint ? 'application' : 'img'}
+      role="img"
       aria-label={props.label}
-      tabIndex={onPoint ? 0 : undefined}
-      onKeyDown={props.onKeyDown}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={release}
-      onPointerCancel={release}
+      onPointerUp={onPointerUp}
+      onPointerCancel={cancel}
+      onPointerLeave={() => { if (!pressed.current) onLeave?.(); }}
     >
       <rect className="board-frame" x={-0.32} y={-0.32} width={size + 0.64} height={size + 0.64} rx={0.32} />
       <rect className="board-bed" x={-0.04} y={-0.04} width={size + 0.08} height={size + 0.08} rx={0.12} />
@@ -98,22 +154,19 @@ export function Board(props: BoardProps) {
         const y = Math.floor(i / size);
         return <rect key={i} className="cell" x={x + GAP} y={y + GAP} width={1 - 2 * GAP} height={1 - 2 * GAP} rx={0.1} />;
       })}
-      {homes.map(({ seat, cells }) =>
-        cells.map((c, i) => {
-          const p = v(c);
-          return <rect key={`h${seat}-${i}`} className={`home seat-${SEAT_COLORS[seat]}`} x={p.x + 0.16} y={p.y + 0.16} width={0.68} height={0.68} rx={0.08} />;
-        }),
-      )}
+      {goals.map((g) => g.rect
+        ? <rect key={g.key} className={`goal-tint seat-${SEAT_COLORS[g.seat]}`} x={g.rect.x + GAP} y={g.rect.y + GAP} width={1 - 2 * GAP} height={1 - 2 * GAP} rx={0.1} />
+        : <polygon key={g.key} className={`goal-tint seat-${SEAT_COLORS[g.seat]}`} points={g.points} />)}
+      {homes.map((p, seat) => (
+        <rect key={`h${seat}`} className={`home seat-${SEAT_COLORS[seat]}`} x={p.x + 0.16} y={p.y + 0.16} width={0.68} height={0.68} rx={0.08} />
+      ))}
       {game.config.mode === 'center' && (
         <g className="goal-center">
           <rect x={center + 0.1} y={center + 0.1} width={0.8} height={0.8} rx={0.12} />
           <path d={`M${center + 0.5} ${center + 0.26} L${center + 0.74} ${center + 0.5} L${center + 0.5} ${center + 0.74} L${center + 0.26} ${center + 0.5} Z`} />
         </g>
       )}
-      {myTargets.map((t, i) => {
-        const p = v(t);
-        return <rect key={`t${i}`} className="my-target" x={p.x + 0.04} y={p.y + 0.04} width={0.92} height={0.92} rx={0.14} />;
-      })}
+      {goalBox && <rect className="my-target" x={goalBox.x + 0.04} y={goalBox.y + 0.04} width={goalBox.w - 0.08} height={goalBox.h - 0.08} rx={0.14} />}
       {destinations.map((d) => {
         const p = v(d);
         return (
@@ -135,33 +188,21 @@ export function Board(props: BoardProps) {
         return <rect key={`w${i}`} className={`wall${i === game.walls.length - 1 ? ' latest' : ''}`} {...r} rx={0.07} />;
       })}
       {pendingWall && <rect className={`wall preview${pendingWall.legal ? '' : ' illegal'}`} {...wallRect(wallToView(pendingWall.wall, size, turns))} rx={0.07} />}
-      {game.pawns.map((ps, seat) =>
-        ps.map((pawn, i) => {
-          if (!pawn) return null;
-          const moved = pendingMove && seat === mySeat && pendingMove.pawn === i;
-          const p = v(moved ? pendingMove.to : pawn);
-          const classes = ['pawn', `seat-${SEAT_COLORS[seat]}`, seat === game.turn && game.winner === null ? 'to-move' : '', seat === mySeat && selectedPawn === i ? 'selected' : '', game.winner === seat ? 'winner' : ''];
-          return (
-            <g
-              key={`p${seat}-${i}`}
-              className={classes.join(' ')}
-              style={{ transform: `translate(${p.x + 0.5}px, ${p.y + 0.5}px)` }}
-              {...(onCell && seat === mySeat && game.config.pawns === 2 && {
-                tabIndex: 0,
-                role: 'button',
-                'aria-label': `${p.x + 1}, ${size - p.y}`,
-                onKeyDown: activate(() => onCell(pawn)),
-              })}
-            >
-              <circle className="pawn-shadow" r={0.34} cy={0.05} />
-              <circle className="pawn-body" r={0.33} />
-              <circle className="pawn-top" r={0.2} cy={-0.04} />
-            </g>
-          );
-        }),
-      )}
-      {pendingMove && mySeat !== null && game.pawns[mySeat][pendingMove.pawn] && (() => {
-        const from = v(game.pawns[mySeat][pendingMove.pawn]!);
+      {game.pawns.map((pawn, seat) => {
+        if (!pawn) return null;
+        const moved = pendingMove && seat === mySeat;
+        const p = v(moved ? pendingMove : pawn);
+        const classes = ['pawn', `seat-${SEAT_COLORS[seat]}`, seat === game.turn && game.winner === null ? 'to-move' : '', seat === mySeat && selected ? 'selected' : '', game.winner === seat ? 'winner' : ''];
+        return (
+          <g key={`p${seat}`} className={classes.join(' ')} style={{ transform: `translate(${p.x + 0.5}px, ${p.y + 0.5}px)` }}>
+            <circle className="pawn-shadow" r={0.34} cy={0.05} />
+            <circle className="pawn-body" r={0.33} />
+            <circle className="pawn-top" r={0.2} cy={-0.04} />
+          </g>
+        );
+      })}
+      {pendingMove && mySeat !== null && game.pawns[mySeat] && (() => {
+        const from = v(game.pawns[mySeat]!);
         return <circle className={`ghost seat-${SEAT_COLORS[mySeat]}`} cx={from.x + 0.5} cy={from.y + 0.5} r={0.3} />;
       })()}
     </svg>

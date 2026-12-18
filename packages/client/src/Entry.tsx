@@ -43,7 +43,7 @@ export function Entry({ t, linkCode, actions }: EntryProps) {
   const [view, setView] = useState<'menu' | 'solo' | 'multi'>(linkCode ? 'multi' : 'menu');
   const saved = stored<{ seats: number; options: Options }>(SOLO_KEY);
   const [seats, setSeats] = useState(saved?.seats ?? 2);
-  const [options, setOptions] = useState<Options>(saved?.options ?? DEFAULT_OPTIONS);
+  const [options, setOptions] = useState<Options>({ mode: saved?.options?.mode ?? DEFAULT_OPTIONS.mode });
   const [name, setName] = useState(stored<string>(NAME_KEY) ?? '');
   const [code, setCode] = useState(linkCode ?? '');
   const nameOk = TOY || isValidNickname(name);
@@ -70,7 +70,6 @@ export function Entry({ t, linkCode, actions }: EntryProps) {
           {seats >= 3 && (
             <Segmented label={t.mode} value={options.mode} options={[{ value: 'opposite', label: t.opposite }, { value: 'center', label: t.center }]} onChange={(mode) => setOptions({ ...options, mode })} />
           )}
-          <Segmented label={t.pawns} value={options.pawns} options={[1, 2].map((n) => ({ value: n as 1 | 2, label: t.pawnCount(n) }))} onChange={(pawns) => setOptions({ ...options, pawns })} />
           <button className="primary big" type="submit">{t.start}</button>
           <button className="text" type="button" onClick={() => setView('menu')}>{t.back}</button>
         </form>

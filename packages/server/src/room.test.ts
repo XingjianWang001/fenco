@@ -44,15 +44,15 @@ describe('Room', () => {
     vi.advanceTimersByTime(TURN_TIMEOUT_MS);
     const g = room.view().game!;
     expect(g.turn).toBe(1);
-    expect(g.wallsLeft[0]).toBe(6);
+    expect(g.turns).toBe(1);
     expect(room.view().remainingMs).toBe(TURN_TIMEOUT_MS);
   });
 
   it('lets computers move on their own after a short delay', () => {
     const room = newRoom();
-    const me = room.startSolo('s1', 3, { mode: 'center', pawns: 1 });
+    const me = room.startSolo('s1', 3, { mode: 'center' });
     expect(room.view().game?.size).toBe(11);
-    room.playTurn(me.id, { move: { pawn: 0, to: { x: 5, y: 8 } }, wall: { x: 0, y: 0, o: 'h' } });
+    room.playTurn(me.id, { type: 'move', to: { x: 5, y: 9 } });
     expect(room.view().game!.turn).toBe(1);
     vi.advanceTimersByTime(250);
     expect(room.view().game!.turn).toBe(0);
@@ -75,7 +75,7 @@ describe('Room', () => {
     room.disconnect(b.id, 's2');
     vi.advanceTimersByTime(DISCONNECT_GRACE_MS);
     expect(h.onRemoved).toHaveBeenCalledWith(room, expect.objectContaining({ id: b.id }));
-    expect(room.view().game!.pawns[1]).toEqual([null]);
+    expect(room.view().game!.pawns[1]).toBeNull();
     expect(room.view().game!.winner).toBeNull();
   });
 
@@ -111,7 +111,7 @@ describe('Room', () => {
 
   it('refuses joining a solo room or a full one', () => {
     const solo = newRoom();
-    solo.startSolo('s1', 2, { mode: 'opposite', pawns: 1 });
+    solo.startSolo('s1', 2, { mode: 'opposite' });
     expect(() => solo.join('Eve', 's9')).toThrow('roomNotFound');
     const full = newRoom();
     const a = full.addHuman('A', 's1');

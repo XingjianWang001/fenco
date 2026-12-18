@@ -78,7 +78,6 @@ export function Lobby({ room, me, t, send }: LobbyProps) {
             {room.players.length >= 3 && (
               <Segmented label={t.mode} value={room.options.mode} options={[{ value: 'opposite', label: t.opposite }, { value: 'center', label: t.center }]} onChange={(mode) => send({ type: 'setOptions', options: { ...room.options, mode } })} />
             )}
-            <Segmented label={t.pawns} value={room.options.pawns} options={[1, 2].map((n) => ({ value: n as 1 | 2, label: t.pawnCount(n) }))} onChange={(pawns) => send({ type: 'setOptions', options: { ...room.options, pawns } })} />
             <button className="primary big start" disabled={!enough} onClick={() => send({ type: 'startGame' })}>
               <span className={enough ? '' : 'hidden'}>{t.startGame}</span>
               <span className={enough ? 'hidden' : ''}>{t.tooFew}</span>
@@ -87,7 +86,7 @@ export function Lobby({ room, me, t, send }: LobbyProps) {
         ) : (
           <>
             <p className="muted">
-              {t.mode} {room.players.length >= 3 && room.options.mode === 'center' ? t.center : t.opposite} · {t.pawns} {t.pawnCount(room.options.pawns)}
+              {t.mode} {room.players.length >= 3 && room.options.mode === 'center' ? t.center : t.opposite}
             </p>
             <p className="muted">{t.waitingHost(host?.name ?? '')}</p>
           </>

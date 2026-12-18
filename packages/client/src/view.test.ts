@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { blocked, homesOf, type Wall } from '@fenco/engine';
-import { cellToModel, cellToView, nearestSlot, wallToModel, wallToView } from './view.ts';
+import { blocked, edgeCells, type Wall } from '@fenco/engine';
+import { cellToModel, cellToView, nearestSlot, pointTarget, wallToModel, wallToView } from './view.ts';
 
 describe('board from your chair', () => {
   it('brings every side\'s home edge to the bottom', () => {
     for (const side of [0, 1, 2, 3] as const) {
-      for (const h of homesOf(side, 11, 2)) expect(cellToView(h, 11, side).y).toBe(10);
+      for (const h of edgeCells(side, 11)) expect(cellToView(h, 11, side).y).toBe(10);
     }
   });
 
@@ -30,5 +30,17 @@ describe('board from your chair', () => {
   it('snaps a tap to the nearest inner crossing', () => {
     expect(nearestSlot(0.1, 8.9, 9, 'v')).toEqual({ x: 0, y: 7, o: 'v' });
     expect(nearestSlot(4.4, 4.6, 9, 'h')).toEqual({ x: 3, y: 4, o: 'h' });
+  });
+
+  it('reads a tap on a groove as a wall along it and a tap inside a square as that square', () => {
+    expect(pointTarget(4.3, 3.05, 9, 0.22)).toEqual({ wall: { x: 3, y: 2, o: 'h' } }); // between rows 3 and 4 (1-indexed), columns 4–5
+    expect(pointTarget(2.9, 6.4, 9, 0.22)).toEqual({ wall: { x: 2, y: 5, o: 'v' } });
+    expect(pointTarget(4.5, 3.5, 9, 0.22)).toEqual({ cell: { x: 4, y: 3 } });
+    expect(pointTarget(4.5, 3.15, 9, 0.1)).toEqual({ cell: { x: 4, y: 3 } }); // a lit square keeps more of its edge
+  });
+
+  it("never reads the board's outer edge as a groove", () => {
+    expect(pointTarget(4.5, 0.05, 9, 0.22)).toEqual({ cell: { x: 4, y: 0 } });
+    expect(pointTarget(9.1, 4, 9, 0.22)).toBeNull();
   });
 });

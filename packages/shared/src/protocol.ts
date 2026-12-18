@@ -1,16 +1,16 @@
-import type { GameState, Mode, Pos, Turn, Wall } from '@fenco/engine';
+import type { GameState, Mode, Pos, Turn } from '@fenco/engine';
 import { isValidNickname } from './nickname.ts';
 
 // The client sends this when it connects; a mismatch shows an "updating" notice (coup ADR 0019: Toy updates wait for review).
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2; // 2: one pawn, a turn is a step or a wall
 export const VERSION_MISMATCH = 'versionMismatch';
 
 export const TURN_TIMEOUT_MS = 45_000;
 export const DISCONNECT_GRACE_MS = 60_000;
 export const MAX_SEATS = 4;
 
-export type Options = { mode: Mode; pawns: 1 | 2 };
-export const DEFAULT_OPTIONS: Options = { mode: 'opposite', pawns: 1 };
+export type Options = { mode: Mode };
+export const DEFAULT_OPTIONS: Options = { mode: 'opposite' };
 
 export type ClientIntent =
   | { type: 'createRoom'; name: string }
@@ -31,8 +31,8 @@ const isOptionalString = (v: unknown): v is string | undefined => v === undefine
 
 function parseOptions(raw: unknown): Options | null {
   const r = (raw ?? {}) as Record<string, unknown>;
-  if ((r.mode !== 'opposite' && r.mode !== 'center') || (r.pawns !== 1 && r.pawns !== 2)) return null;
-  return { mode: r.mode, pawns: r.pawns };
+  if (r.mode !== 'opposite' && r.mode !== 'center') return null;
+  return { mode: r.mode };
 }
 
 function parsePos(raw: unknown): Pos | null {
@@ -42,21 +42,21 @@ function parsePos(raw: unknown): Pos | null {
 
 function parseTurn(raw: unknown): Turn | null {
   const r = (raw ?? {}) as Record<string, unknown>;
-  let move: Turn['move'] = null;
-  if (r.move !== null) {
-    const m = (r.move ?? {}) as Record<string, unknown>;
-    const to = parsePos(m.to);
-    if (!isInt(m.pawn, 0, 1) || !to) return null;
-    move = { pawn: m.pawn, to };
+  switch (r.type) {
+    case 'move': {
+      const to = parsePos(r.to);
+      return to ? { type: 'move', to } : null;
+    }
+    case 'wall': {
+      const w = (r.wall ?? {}) as Record<string, unknown>;
+      const at = parsePos(w);
+      return at && (w.o === 'h' || w.o === 'v') ? { type: 'wall', wall: { ...at, o: w.o } } : null;
+    }
+    case 'pass':
+      return { type: 'pass' };
+    default:
+      return null;
   }
-  let wall: Wall | null = null;
-  if (r.wall !== null) {
-    const w = (r.wall ?? {}) as Record<string, unknown>;
-    const at = parsePos(w);
-    if (!at || (w.o !== 'h' && w.o !== 'v')) return null;
-    wall = { ...at, o: w.o };
-  }
-  return { move, wall };
 }
 
 // Socket input is untrusted: shapes are checked only here, then rebuilt from known fields. Rooms check game rules only.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyTurn, createGame, forfeit, homesOf, legalMoves, targetsOf, wallError,
+  applyTurn, createGame, edgeCells, forfeit, legalMoves, mustPass, targetsOf, wallError,
   type GameState, type Pos, type Turn, type Wall,
 } from './game.ts';
 
@@ -9,27 +9,28 @@ const ok = (r: GameState | { error: string }): GameState => {
   if ('error' in r) throw new Error(r.error);
   return r;
 };
-const place = (s: GameState, pawns: (Pos | null)[][]): GameState => ({ ...s, pawns });
+const place = (s: GameState, pawns: (Pos | null)[]): GameState => ({ ...s, pawns });
 
 describe('setup', () => {
-  it('puts one pawn at each edge midpoint by default (spec: column 5 of rows 1 and 9)', () => {
+  it('puts each pawn at its edge midpoint (spec: column 5 of rows 1 and 9) with 10 walls for two players', () => {
     const g = createGame({ players: 2 });
     expect(g.size).toBe(9);
-    expect(g.pawns).toEqual([[{ x: 4, y: 8 }], [{ x: 4, y: 0 }]]);
-    expect(targetsOf(g, 0)).toEqual([{ x: 4, y: 0 }]);
-    expect(g.wallsLeft).toEqual([7, 7]);
+    expect(g.pawns).toEqual([{ x: 4, y: 8 }, { x: 4, y: 0 }]);
+    expect(g.wallsLeft).toEqual([10, 10]);
   });
 
-  it('spreads two pawns to midpoint ±2 on the edge', () => {
-    expect(homesOf(2, 9, 2)).toEqual([{ x: 2, y: 0 }, { x: 6, y: 0 }]);
-    expect(homesOf(1, 11, 2)).toEqual([{ x: 0, y: 3 }, { x: 0, y: 7 }]);
+  it('targets every square of the far edge', () => {
+    const g = createGame({ players: 2 });
+    expect(targetsOf(g, 0)).toEqual(edgeCells(2, 9));
+    expect(targetsOf(g, 0)).toHaveLength(9);
   });
 
-  it('gives three players an 11×11 board where the empty right edge is still the left seat\'s target', () => {
+  it('gives three players an 11×11 board, 7 walls each, and the empty right edge as the left seat\'s target', () => {
     const g = createGame({ players: 3 });
     expect(g.size).toBe(11);
     expect(g.sides).toEqual([0, 1, 2]);
-    expect(targetsOf(g, 1)).toEqual(homesOf(3, 11, 1));
+    expect(g.wallsLeft).toEqual([7, 7, 7]);
+    expect(targetsOf(g, 1)).toEqual(edgeCells(3, 11));
   });
 
   it('targets the centre in centre mode, and forces opposite mode for two players', () => {
@@ -39,52 +40,54 @@ describe('setup', () => {
 });
 
 describe('moves', () => {
-  const open = (at: Pos, others: Pos[] = []) =>
-    place(createGame({ players: 2 }), [[at], others.length ? others : [{ x: 0, y: 0 }]]);
+  const at = (me: Pos, other: Pos = { x: 0, y: 0 }) => place(createGame({ players: 2 }), [me, other]);
 
-  it('moves exactly two orthogonally or one diagonally', () => {
-    expect(sorted(legalMoves(open({ x: 4, y: 4 }), 0, 0))).toEqual(sorted([
-      { x: 6, y: 4 }, { x: 2, y: 4 }, { x: 4, y: 6 }, { x: 4, y: 2 },
-      { x: 5, y: 5 }, { x: 5, y: 3 }, { x: 3, y: 5 }, { x: 3, y: 3 },
+  it('steps one square orthogonally, never diagonally', () => {
+    expect(sorted(legalMoves(at({ x: 4, y: 4 }), 0))).toEqual(sorted([
+      { x: 5, y: 4 }, { x: 3, y: 4 }, { x: 4, y: 5 }, { x: 4, y: 3 },
     ]));
   });
 
-  it('cannot step off the board or stop one short of the edge', () => {
-    const m = legalMoves(open({ x: 0, y: 4 }), 0, 0);
-    expect(m).not.toContainEqual({ x: -2, y: 4 });
-    expect(legalMoves(open({ x: 7, y: 4 }), 0, 0)).not.toContainEqual({ x: 8, y: 4 });
+  it('cannot step off the board or through a wall', () => {
+    expect(legalMoves(at({ x: 0, y: 4 }), 0)).not.toContainEqual({ x: -1, y: 4 });
+    const g = { ...at({ x: 4, y: 4 }), walls: [{ x: 3, y: 3, o: 'h' as const }] }; // between rows 3 and 4
+    expect(legalMoves(g, 0)).not.toContainEqual({ x: 4, y: 3 });
   });
 
-  it('jumps a pawn in the way and steps once when the pawn is two away', () => {
-    expect(legalMoves(open({ x: 4, y: 4 }, [{ x: 5, y: 4 }]), 0, 0)).toContainEqual({ x: 6, y: 4 });
-    const m = legalMoves(open({ x: 4, y: 4 }, [{ x: 6, y: 4 }]), 0, 0);
-    expect(m).toContainEqual({ x: 5, y: 4 });
+  it('jumps straight over an adjacent pawn', () => {
+    const m = legalMoves(at({ x: 4, y: 4 }, { x: 5, y: 4 }), 0);
+    expect(m).toContainEqual({ x: 6, y: 4 });
+    expect(m).not.toContainEqual({ x: 5, y: 4 });
+    expect(m).not.toContainEqual({ x: 5, y: 3 });
+  });
+
+  it('jumps to either side when a wall is behind the pawn', () => {
+    const g = { ...at({ x: 4, y: 4 }, { x: 5, y: 4 }), walls: [{ x: 5, y: 3, o: 'v' as const }] };
+    const m = legalMoves(g, 0);
     expect(m).not.toContainEqual({ x: 6, y: 4 });
+    expect(m).toContainEqual({ x: 5, y: 3 });
+    expect(m).toContainEqual({ x: 5, y: 5 });
   });
 
-  it('cannot jump through a wall', () => {
-    const g = { ...open({ x: 4, y: 4 }, [{ x: 5, y: 4 }]), walls: [{ x: 5, y: 3, o: 'v' as const }] };
-    expect(legalMoves(g, 0, 0)).not.toContainEqual({ x: 6, y: 4 });
+  it('jumps to either side at the board edge, but not through a wall beside the pawn', () => {
+    const g = { ...at({ x: 4, y: 1 }, { x: 4, y: 0 }), walls: [{ x: 4, y: 0, o: 'v' as const }] }; // walls off (4,0)→(5,0)
+    const m = legalMoves(g, 0);
+    expect(m).toContainEqual({ x: 3, y: 0 });
+    expect(m).not.toContainEqual({ x: 5, y: 0 });
   });
 
-  it('is stopped by a wall on either step', () => {
-    const g = { ...open({ x: 4, y: 4 }), walls: [{ x: 3, y: 2, o: 'h' as const }] }; // between rows 2 and 3
-    expect(legalMoves(g, 0, 0)).not.toContainEqual({ x: 4, y: 2 });
+  it('jumps to either side when another pawn is behind', () => {
+    const g = place(createGame({ players: 3 }), [{ x: 5, y: 5 }, { x: 5, y: 4 }, { x: 5, y: 3 }]);
+    const m = legalMoves(g, 0);
+    expect(m).toContainEqual({ x: 4, y: 4 });
+    expect(m).toContainEqual({ x: 6, y: 4 });
+    expect(m).not.toContainEqual({ x: 5, y: 3 });
   });
 
-  it('moves diagonally when one corner path is open, not when both are walled', () => {
-    const oneSide = { ...open({ x: 4, y: 4 }), walls: [{ x: 4, y: 4, o: 'v' as const }] }; // blocks (4,4)→(5,4) only
-    expect(legalMoves(oneSide, 0, 0)).toContainEqual({ x: 5, y: 3 });
-    const both = { ...oneSide, walls: [...oneSide.walls, { x: 3, y: 3, o: 'h' as const }] };
-    expect(legalMoves(both, 0, 0)).not.toContainEqual({ x: 5, y: 3 });
-  });
-
-  it('takes a single step onto its own target and may land on a pawn sitting there', () => {
-    const g = open({ x: 4, y: 1 }, [{ x: 4, y: 0 }]);
-    expect(legalMoves(g, 0, 0)).toContainEqual({ x: 4, y: 0 });
-    const won = ok(applyTurn(g, 0, { move: { pawn: 0, to: { x: 4, y: 0 } }, wall: null }));
+  it('wins by reaching any square of the far edge', () => {
+    const g = at({ x: 1, y: 1 }, { x: 8, y: 8 });
+    const won = ok(applyTurn(g, 0, { type: 'move', to: { x: 1, y: 0 } }));
     expect(won.winner).toBe(0);
-    expect(won.pawns[1]).toEqual([null]);
   });
 });
 
@@ -104,7 +107,7 @@ describe('walls', () => {
     expect(wallError(g, 0, { x: -1, y: 0, o: 'v' })).toBe('outOfBounds');
   });
 
-  it('never seals a pawn off from its target', () => {
+  it('never seals a pawn off from its target edge', () => {
     // A barrier between rows 7 and 8 (1-indexed) over columns 2–9, with column 1 left as the last gap.
     const s = {
       ...g,
@@ -113,42 +116,49 @@ describe('walls', () => {
     expect(wallError(s, 1, { x: 0, y: 7, o: 'h' })).toBe('sealsPath');
     expect(wallError(s, 1, { x: 0, y: 0, o: 'h' })).toBeNull();
   });
-
-  it('may wall off one target as long as every pawn still reaches another', () => {
-    // Three players, two pawns: the empty right edge's upper home (11,4) gets boxed in with its neighbour.
-    const g3 = { ...createGame({ players: 3, pawns: 2 }), walls: [{ x: 9, y: 2, o: 'h' }, { x: 9, y: 3, o: 'h' }] as Wall[] };
-    expect(wallError(g3, 0, { x: 8, y: 2, o: 'v' })).toBeNull();
-  });
 });
 
 describe('turns', () => {
-  const step: Turn = { move: { pawn: 0, to: { x: 4, y: 6 } }, wall: { x: 0, y: 0, o: 'h' } };
+  const step: Turn = { type: 'move', to: { x: 4, y: 7 } };
+  const wall: Turn = { type: 'wall', wall: { x: 0, y: 0, o: 'h' } };
 
-  it('moves, places a wall, spends it and passes the turn', () => {
+  it('a step passes the turn without spending a wall', () => {
     const s = ok(applyTurn(createGame({ players: 2 }), 0, step));
-    expect(s.pawns[0]).toEqual([{ x: 4, y: 6 }]);
-    expect(s.wallsLeft).toEqual([6, 7]);
+    expect(s.pawns[0]).toEqual({ x: 4, y: 7 });
+    expect(s.wallsLeft).toEqual([10, 10]);
     expect(s.turn).toBe(1);
   });
 
-  it('refuses out-of-turn play, a missing wall, and illegal moves', () => {
-    const g = createGame({ players: 2 });
-    expect(applyTurn(g, 1, step)).toEqual({ error: 'notYourTurn' });
-    expect(applyTurn(g, 0, { ...step, wall: null })).toEqual({ error: 'wallRequired' });
-    expect(applyTurn(g, 0, { ...step, move: { pawn: 0, to: { x: 4, y: 7 } } })).toEqual({ error: 'illegalMove' });
-    expect(applyTurn(g, 0, { ...step, move: null })).toEqual({ error: 'moveRequired' });
+  it('a wall spends one and leaves the pawn where it is', () => {
+    const s = ok(applyTurn(createGame({ players: 2 }), 0, wall));
+    expect(s.pawns[0]).toEqual({ x: 4, y: 8 });
+    expect(s.wallsLeft).toEqual([9, 10]);
+    expect(s.walls).toHaveLength(1);
+    expect(s.turn).toBe(1);
   });
 
-  it('lets a player with no walls left just move', () => {
-    const g = { ...createGame({ players: 2 }), wallsLeft: [0, 7] };
-    expect(ok(applyTurn(g, 0, { ...step, wall: null })).turn).toBe(1);
+  it('refuses out-of-turn play, illegal steps, walls once spent, and needless passes', () => {
+    const g = createGame({ players: 2 });
+    expect(applyTurn(g, 1, step)).toEqual({ error: 'notYourTurn' });
+    expect(applyTurn(g, 0, { type: 'move', to: { x: 4, y: 6 } })).toEqual({ error: 'illegalMove' });
+    expect(applyTurn({ ...g, wallsLeft: [0, 10] }, 0, wall)).toEqual({ error: 'noWallsLeft' });
+    expect(applyTurn(g, 0, { type: 'pass' })).toEqual({ error: 'cannotPass' });
+  });
+
+  it('passes only when the pawn is boxed in and no wall can be placed', () => {
+    // A contrived corner: walled on the right, and the pawn above has a wall behind and beside it.
+    const walls: Wall[] = [{ x: 0, y: 7, o: 'v' }, { x: 0, y: 6, o: 'h' }];
+    const g = { ...place(createGame({ players: 2 }), [{ x: 0, y: 8 }, { x: 0, y: 7 }]), walls, wallsLeft: [0, 10] };
+    expect(legalMoves(g, 0)).toEqual([]);
+    expect(mustPass(g, 0)).toBe(true);
+    expect(ok(applyTurn(g, 0, { type: 'pass' })).turn).toBe(1);
   });
 
   it('skips forfeited seats and declares the last one standing the winner', () => {
     let g = createGame({ players: 3 });
     g = forfeit(g, 1);
-    expect(g.pawns[1]).toEqual([null]);
-    g = ok(applyTurn(g, 0, { move: { pawn: 0, to: { x: 5, y: 8 } }, wall: { x: 0, y: 0, o: 'h' } }));
+    expect(g.pawns[1]).toBeNull();
+    g = ok(applyTurn(g, 0, { type: 'move', to: { x: 5, y: 9 } }));
     expect(g).toMatchObject({ turn: 2 });
     expect(forfeit(g, 2).winner).toBe(0);
   });

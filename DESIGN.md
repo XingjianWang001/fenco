@@ -48,13 +48,13 @@ What this borrows from coup_online's DESIGN.md is the system, not the look: the 
 - **Neutral (the table and its paper):** Linen is the page; Paper holds seats, panels, the controls and inputs; Raised is the segmented track and hovers; Hairline and Divider draw edges. Text is Ink, with Ink-2 and Ink-3 for secondary and tertiary text. All of these are warm (hue 50–85): there is no neutral grey anywhere.
 - **Board materials:** Walnut frames the board and marks whose turn it is on a seat; Groove is the channel between cells; Maple is the cells. Walnut-lo is the serif title colour.
 - **Brass:** walls (placed walls solid, the preview at 60% with a dashed edge), the one primary button (a Brass-hi → Brass → Brass-lo gradient with a 1px light top edge), the winner's ring, the focus border of an input, your own goal outline, and the centre goal.
-- **Pawn identities:** Ivory, Ebony, Vermilion and Celadon belong to seats 1–4 in join order. They appear only on that seat's pawns, its home squares (tinted) and its swatch, never on buttons or text.
+- **Pawn identities:** Ivory, Ebony, Vermilion and Celadon belong to seats 1–4 in join order. They appear only on that seat's pawn, its goal edge (every square tinted; a corner square shared by two goal edges is split along its diagonal; in centre mode the start square is tinted instead) and its swatch, never on buttons or text.
 - **Semantic:** Error for errors, an illegal wall preview and your last 10 seconds. Focus (a cool blue, the one cold colour) is reserved for keyboard focus rings, so focus never reads as brass.
 
 ### Named Rules
 **The Brass Is Walls Rule.** Brass means a wall, or the single thing you should press now. It never decorates. A screen has at most one brass button. In the lobby that is Start, and on the entry it is Solo.
 
-**The Pawn Colours Stay on the Board Rule.** A pawn colour marks a seat: its pawns, homes and swatch. A vermilion button is not a seat.
+**The Pawn Colours Stay on the Board Rule.** A pawn colour marks a seat: its pawn, goal edge and swatch. A vermilion button is not a seat.
 
 ## Typography
 
@@ -64,7 +64,7 @@ shortcut: no self-hosted serif subset yet (coup ships one); the title falls back
 
 ## Layout
 
-A single centred column, max 640px: header → seats → board → controls. **The board is seen from your chair**: it is rotated so your edge is at the bottom, whatever seat you hold (`src/view.ts`). The board is square and as wide as the column, but never taller than the viewport minus the seats and controls (`100dvh − 300px`). The controls are a sticky bottom sheet (20px top radius, floating shadow) that honours the safe area. It holds the prompt line, the wall orientation switch, then Undo (ghost) and Confirm (primary, filling the row).
+A single centred column, max 640px: header → seats → board → controls. **The board is seen from your chair**: it is rotated so your edge is at the bottom, whatever seat you hold (`src/view.ts`). The board is square and as wide as the column, but never taller than the viewport minus the seats and controls (`100dvh − 300px`). The controls are a sticky bottom sheet (20px top radius, floating shadow) that honours the safe area. It holds the prompt line, then a muted keyboard hint (hidden on touch screens). There is no mode switch and no Confirm: a tap on a lit square steps, and a tap (or a press released) on a groove between squares drops the wall.
 
 Entry: the masthead (serif, 48–76px), a subtitle tracked 0.2em, the entry mark, then a 360px form column. Lobby: a left-aligned 520px column. The room code leads at 40px bold in a brass-lo hairline frame, invite actions sit under it, then the roster, then the options and the start button. Start keeps both of its labels in one cell, so its width never changes.
 
@@ -77,7 +77,7 @@ Flat by default. Depth on the board comes from material: walnut frame, darker gr
 ## Components
 
 - **Buttons:** 10px radius, 10px 18px padding, ≥44px tall. Primary is brass. Default is Paper with a hairline. Ghost is transparent with Ink-2 text. Text has no box. Pressing sinks 1px and scales to 0.97 in 70ms, then springs back over 280ms.
-- **Segmented switch:** a Raised track with a Paper thumb, used for players, goal, pawns and wall orientation. The orientation buttons carry a small brass wall glyph.
+- **Segmented switch:** a Raised track with a Paper thumb, used for players and goal.
 - **Seat:** a Paper card, 14px radius, showing the swatch, the name, "墙 n" with any wins, and the countdown. The seat to move gets a Walnut border and ring; the winner's is Brass-lo. A seat that is out fades to 50%.
 - **Board:** cells with a 0.07-cell groove. Home squares carry their seat's tint. Your goal squares get a dashed brass outline. Legal destinations are small walnut dots that pop in. A pending move leaves a dashed ghost at the old square.
 - **Dialogs:** native `<dialog>`, Paper, 20px radius, 24px padding, over a warm blurred scrim. Rules go full screen at 768px and below. Escape or a scrim click closes them.

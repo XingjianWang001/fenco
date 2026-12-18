@@ -32,3 +32,15 @@ export function nearestSlot(px: number, py: number, size: number, o: 'h' | 'v'):
   const clamp = (v: number) => Math.min(size - 1, Math.max(1, Math.round(v)));
   return { x: clamp(px) - 1, y: clamp(py) - 1, o };
 }
+
+/** What a point (in view cells) lands on: a groove between squares, as the wall slot along it, or a square.
+ *  A point within `reach` of an inner grid line is on the groove; the board's outer edge is no groove. */
+export function pointTarget(px: number, py: number, size: number, reach: number): { wall: Wall } | { cell: Pos } | null {
+  if (px < 0 || py < 0 || px >= size || py >= size) return null;
+  const row = Math.round(py);
+  const col = Math.round(px);
+  const dh = row >= 1 && row <= size - 1 ? Math.abs(py - row) : Infinity;
+  const dv = col >= 1 && col <= size - 1 ? Math.abs(px - col) : Infinity;
+  if (Math.min(dh, dv) < reach) return { wall: nearestSlot(px, py, size, dh <= dv ? 'h' : 'v') };
+  return { cell: { x: Math.floor(px), y: Math.floor(py) } };
+}

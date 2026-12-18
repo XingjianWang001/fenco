@@ -160,7 +160,7 @@ async function main() {
   await sleep(1200);
   await shot('1-entry');
 
-  // Solo: two players, one pawn
+  // Solo: two players
   await click('^单人模式$');
   await waitFor('.segmented');
   await shot('2-solo-setup');
@@ -168,25 +168,56 @@ async function main() {
   await waitFor('.board');
   await sleep(400);
   await shot('3-solo-board');
+  // Watched in the page so a quick computer reply can't slip between two polls: the turn leaves us, then comes back.
+  const watchTurn = () => evaluate(`void (window.__turnBack = new Promise((res) => {
+    let left = false;
+    const tick = () => {
+      const mine = !!document.querySelector('.controls.mine');
+      if (!mine) left = true;
+      if (left && mine) return res(true);
+      setTimeout(tick, 10);
+    };
+    tick();
+  }))`);
+  const myTurnAgain = (label) => withTimeout(evaluate('window.__turnBack'), STEP_TIMEOUT_MS, label).catch(async (e) => {
+    await shot(`fail-${label.replace(/\W+/g, '-')}`);
+    console.log('prompt at failure:', await text('.prompt'), '| notice:', await text('.notice'));
+    throw e;
+  });
+
+  // Turn 1: tapping a lit square steps at once
   await waitFor('.destination');
+  await watchTurn();
   await tap(...(await centerOf('.destination')));
-  await sleep(300);
-  const [bx, by] = await centerOf('.board');
-  await tap(bx + 6, by - 40);
-  await sleep(200);
-  await shot('4-solo-move-and-wall');
-  console.log('prompt:', await text('.prompt'));
-  await click('^确认$');
-  await withTimeout((async () => { while (!(await evaluate(`!!document.querySelector('.controls.mine') && document.querySelectorAll('.wall:not(.preview)').length >= 2`))) await sleep(100); })(), STEP_TIMEOUT_MS, 'computer reply');
+  await sleep(150);
+  await shot('4-solo-step');
+  await myTurnAgain('computer reply 1');
+
+  // Turn 2: a press-and-release on a groove between squares drops a wall at once
+  const boardPoint = (x, y) => evaluate(`(() => { const p = new DOMPoint(${x}, ${y}).matrixTransform(document.querySelector('.board').getScreenCTM()); return [p.x, p.y]; })()`);
+  await watchTurn();
+  await tap(...(await boardPoint(1.3, 5.04)));
+  await sleep(150);
+  await shot('5-solo-wall');
+  await myTurnAgain('computer reply 2');
+
+  // Turn 3: the keyboard — H brings up a horizontal wall, an arrow moves it, Enter drops it
+  await watchTurn();
+  for (const key of [['h', 'KeyH', 72], ['ArrowLeft', 'ArrowLeft', 37], ['Enter', 'Enter', 13]]) {
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: key[0], code: key[1], windowsVirtualKeyCode: key[2] });
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: key[0], code: key[1], windowsVirtualKeyCode: key[2] });
+    await sleep(120);
+  }
+  await myTurnAgain('computer reply 3');
   await sleep(400);
-  await shot('5-solo-after-computer');
-  const walls = await evaluate(`document.querySelectorAll('.wall:not(.preview)').length`);
-  if (walls < 2) throw new Error(`expected 2 walls after a round, saw ${walls}`);
+  await shot('6-solo-after-computer');
+  const mine = await text('.seat.self .seat-meta');
+  if (!mine.includes('墙 8')) throw new Error(`expected 8 walls left after placing two, saw "${mine}"`);
 
   // Leave and open a multiplayer room; a bot joins by Room Code
   await click('^离开$');
   await waitFor('dialog.confirm[open]');
-  await shot('6-leave-confirm');
+  await shot('7-leave-confirm');
   await evaluate(`[...document.querySelectorAll('dialog.confirm button')].find((b) => b.textContent === '离开').click()`);
   await waitFor('.masthead-title');
   await click('^多人模式$');
@@ -203,14 +234,12 @@ async function main() {
   await withTimeout((async () => { while ((await evaluate(`document.querySelectorAll('.roster li').length`)) < 3) await sleep(100); })(), STEP_TIMEOUT_MS, 'computer joins');
   await click('^中心$');
   await waitFor('.lobby-options [aria-checked="true"]');
-  await sleep(300); // each option change is a round trip; a second click sent sooner would carry the stale other field
-  await click('^2 枚$');
   await sleep(300);
-  await shot('7-lobby');
+  await shot('8-lobby');
   await click('^开始游戏');
   await waitFor('.board');
   await sleep(500);
-  await shot('8-three-player-center');
+  await shot('9-three-player-center');
   const exceptions = await evaluate(`window.__errors ?? []`);
   if (exceptions.length) throw new Error(exceptions.join('\n'));
   console.log('ok', out, errors.length ? errors : '');
