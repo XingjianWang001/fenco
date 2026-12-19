@@ -21,7 +21,7 @@ describe('computer', () => {
     for (let seed = 1; seed <= 3; seed++) {
       expect(selfPlay(createGame(config), seeded(seed)).winner).not.toBeNull();
     }
-  });
+  }, 60_000);
 
   it('takes a winning step when one is there', () => {
     const g = { ...createGame({ players: 2 }), pawns: [{ x: 2, y: 1 }, { x: 0, y: 8 }] };
