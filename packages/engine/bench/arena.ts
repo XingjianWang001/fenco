@@ -4,8 +4,10 @@
 // pair: the subject (search.ts tuning plus ARENA_TUNING) against a base hard computer (shipped tuning plus
 // ARENA_BASE) from random openings, each opening played twice with the seats swapped, so neither side
 // gains from a lopsided opening; reports the score with a 95% interval over the pairs.
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { fileURLToPath } from 'node:url';
 import { applyTurn, createGame, legalMoves, targetsOf, wallDistance, wallError, type Config, type GameState, type Turn, type Wall } from '../src/game.ts';
 import { positionKey } from '../src/hard.ts';
 import { tuning } from '../src/search.ts';
@@ -13,8 +15,9 @@ import { Board } from '../src/board.ts';
 import { hard, hoarder, legacy, normal, racer, schemer, spammer, type Bot } from './bots.ts';
 
 type Job = { suite: string; label: string; opponent: string; players: 2 | 3 | 4; mode: Config['mode']; seed: number; subjectSeat: number; firstSeat: number; scenario?: string; opening?: number };
-type Result = { label: string; seed: number; log: string; won: boolean; finished: boolean; turns: number; ms: number[]; depths: number[]; walls: number; moves: number; leftAtLoss: number; threatened: number; defended: number; stall: number };
+type Result = { label: string; seed: number; subjectSeat: number; job: Job; trail: Turn[]; log: string; won: boolean; finished: boolean; turns: number; ms: number[]; depths: number[]; walls: number; moves: number; leftAtLoss: number; threatened: number; defended: number; stall: number };
 const STALL = 6; // a game counts as stalled once the subject goes this many turns without a new best route
+const LONG_STALL = Number(process.env.ARENA_LONG_STALL ?? 40); // a stall this long is printed and saved, move by move
 const OPENING_PLIES = 6; // random plies before the computers take over in the pair suite
 let lastDepth = 0; // deepest finished iteration of the subject's latest search, 0 when it didn't deepen
 
@@ -41,7 +44,7 @@ function scenario(name: string): GameState {
 }
 
 /** `plies` random turns from `s`: mostly steps that don't lengthen the route, sometimes any legal wall. */
-function randomOpening(s: GameState, random: () => number, plies: number): GameState {
+function randomOpening(s: GameState, random: () => number, plies: number, trail: Turn[]): GameState {
   const pick = <T>(items: T[]) => items[Math.floor(random() * items.length)];
   for (let i = 0; i < plies && s.winner === null; i++) {
     const seat = s.turn;
@@ -60,6 +63,7 @@ function randomOpening(s: GameState, random: () => number, plies: number): GameS
     }
     const next = applyTurn(s, seat, turn);
     if ('error' in next) throw new Error(`random opening made an illegal turn (${next.error})`);
+    trail.push(turn);
     s = next;
   }
   return s;
@@ -100,7 +104,8 @@ function play(job: Job, subject: Bot, base: Bot): Result {
   const bots: Record<string, Bot> = { legacy, normal, spammer, hoarder, schemer, racer, self: subject, base };
   const random = seeded(job.seed * 7919 + job.subjectSeat);
   let s = job.scenario ? scenario(job.scenario) : createGame({ players: job.players, mode: job.mode }, job.firstSeat);
-  if (job.opening) s = randomOpening(s, seeded(job.opening * 104729), OPENING_PLIES);
+  const trail: Turn[] = []; // every turn from the start, the opening's too, so a game can be replayed
+  if (job.opening) s = randomOpening(s, seeded(job.opening * 104729), OPENING_PLIES, trail);
   const ms: number[] = [];
   const depths: number[] = [];
   let walls = 0;
@@ -148,13 +153,14 @@ function play(job: Job, subject: Bot, base: Bot): Result {
       if (exposure(next) < before) defended++;
     }
     history.push(positionKey(next));
+    trail.push(turn);
     const b = new Board(next);
     const maps = b.maps()!;
     log.push(`${mine ? '*' : ' '}${seat} ${fmt(turn).padEnd(7)} ${b.pawns.map((p, i) => (p < 0 ? '-' : maps[i][p])).join('/')} w${next.wallsLeft.join('/')}`);
     s = next;
   }
   const won = s.winner === job.subjectSeat;
-  return { label: job.label, seed: job.seed, log: log.join('\n'), won, finished: s.winner !== null, turns: s.turns, ms, depths, walls, moves, leftAtLoss: !won && s.winner !== null ? s.wallsLeft[job.subjectSeat] : -1, threatened, defended, stall };
+  return { label: job.label, seed: job.seed, subjectSeat: job.subjectSeat, job, trail, log: log.join('\n'), won, finished: s.winner !== null, turns: s.turns, ms, depths, walls, moves, leftAtLoss: !won && s.winner !== null ? s.wallsLeft[job.subjectSeat] : -1, threatened, defended, stall };
 }
 
 if (isMainThread) {
@@ -172,6 +178,21 @@ if (isMainThread) {
   // ARENA_LOSSES=<label substring>: print every lost or unfinished game of matching matchups, move by move.
   const losses = process.env.ARENA_LOSSES;
   if (losses) for (const r of results) if (!r.won && r.label.includes(losses)) console.log(`== ${r.label} seed ${r.seed} ${r.finished ? 'lost' : 'unfinished'}\n${r.log}`);
+  // Unfinished games and long stalls are always worth a look, and searches time out so they rarely come
+  // back: print them unless ARENA_LOSSES already did, and keep every turn of them in bench/records/.
+  const odd = results.filter((r) => !r.finished || r.stall >= LONG_STALL);
+  for (const r of odd) {
+    if (losses && !r.won && r.label.includes(losses)) continue;
+    console.log(`== ${r.label} seed ${r.seed} subject seat ${r.subjectSeat} ${r.finished ? `stalled ${r.stall} turns` : 'unfinished'}\n${r.log}`);
+  }
+  if (odd.length) {
+    const dir = new URL('./records/', import.meta.url);
+    mkdirSync(dir, { recursive: true });
+    const file = new URL(`${new Date().toISOString().replace(/[:.]/g, '-')}-${suite}.jsonl`, dir);
+    const env = { ARENA_TUNING: process.env.ARENA_TUNING ?? null, ARENA_BASE: process.env.ARENA_BASE ?? null, budget: budgetArg, subject: subjectArg };
+    writeFileSync(file, odd.map((r) => JSON.stringify({ why: r.finished ? `stalled ${r.stall} turns` : 'unfinished', job: r.job, env, turns: r.trail })).join('\n') + '\n');
+    console.log(`saved ${odd.length} unfinished or stalled game(s) to ${fileURLToPath(file)}`);
+  }
   const rows = new Map<string, Result[]>();
   for (const r of results) rows.set(r.label, [...(rows.get(r.label) ?? []), r]);
   console.log(`subject=${subjectArg} budget=${budgetArg}ms games=${results.length} in ${((performance.now() - started) / 1000).toFixed(0)}s`);
