@@ -14,11 +14,17 @@ interface GameProps {
   send: (intent: ClientIntent) => void;
 }
 
+/** A computer's name with its level, unless that is normal: "电脑 1 · 困难". */
+export function computerName(name: string, room: RoomView, t: Strings): string {
+  const level = room.options.difficulty ?? 'normal';
+  return t.computer(name) + (level === 'normal' ? '' : ' · ' + t[level]);
+}
+
 export function seatName(room: RoomView, seat: number, me: string, t: Strings): string {
   const s = room.seats[seat];
   if (!s) return '';
   if (s.id === me) return t.you;
-  return s.isComputer ? t.computer(s.name) + (room.options.difficulty === 'hard' ? ' · ' + t.hard : '') : s.name;
+  return s.isComputer ? computerName(s.name, room, t) : s.name;
 }
 
 export function Game({ room, me, t, deadline, send }: GameProps) {

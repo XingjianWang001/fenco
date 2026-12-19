@@ -20,6 +20,18 @@ export type HardOptions = {
 
 const REPEAT = 0.75; // per earlier visit of the position a choice leads to
 
+/**
+ * Thinking time per turn. Expert, two players only, is the same search given four times as long: it
+ * scored 63% (95% interval 57-69%) against hard in 200 paired games; twice as long scored only 56%
+ * (51-61%). With three or four pawns the table search usually finishes inside hard's time: one hard
+ * computer given four times as long among plain ones scored 30.8% in 120 games of three (fair share
+ * 33.3%) and 31.7% in 120 of four (25%), neither interval clear of its share, so expert stops at two.
+ */
+export function thinkingMs(players: number, expert = false): number {
+  if (players !== 2) return 750;
+  return expert ? 2600 : 650;
+}
+
 /** Identifies a whole position: pawns, walls, walls in hand, and whose turn it is. */
 export function positionKey(game: GameState): string {
   return keyOf(new Board(game), game.turn);
@@ -33,7 +45,7 @@ function keyOf(b: Board, turn: number): string {
 export function hardComputerTurn(game: GameState, seat: number, random: () => number = Math.random, options: HardOptions = {}): Turn {
   if (mustPass(game, seat)) return { type: 'pass' };
   const start = clock();
-  const deadline = start + (options.budgetMs ?? (game.config.players === 2 ? 650 : 750));
+  const deadline = start + (options.budgetMs ?? thinkingMs(game.config.players));
   const b = new Board(game);
   const maps = b.maps()!;
   const turnOf = (m: Move): Turn =>
