@@ -61,7 +61,7 @@ export function canWin(b: Board, maps: Int16Array[], seat: number): boolean {
  * Higher is better for `me`: the race against its closest rival, walls in hand, tempo, and with `threats`
  * the best wall each side could still cash in (counted in full for the side to move).
  */
-export function staticValue(b: Board, maps: Int16Array[], me: number, rivals: number[], meNext: boolean, threats: boolean): number {
+export function staticValue(b: Board, maps: Int16Array[], me: number, rivals: number[], meNext: boolean, threats: boolean, atLeast = Infinity): number {
   const mine = maps[me][b.pawns[me]];
   let lead = FAR;
   let leader = rivals[0];
@@ -76,8 +76,11 @@ export function staticValue(b: Board, maps: Int16Array[], me: number, rivals: nu
   if (rivals.length > 1) value += 0.01 * sum;
   if (!threats) return value;
   const cash = 1 + wall; // placing a wall costs a turn and a wall in hand
-  const attack = b.left[me] > 0 ? Math.max(0, b.threat(leader, maps[leader]) - cash) : 0;
   const exposed = rivals.some((r) => b.left[r] > 0) ? Math.max(0, b.threat(me, maps[me]) - cash) : 0;
+  // Our threat only adds: when the value is at least `atLeast` without it, that bound will do.
+  const low = value - tuning.threats * (meNext ? later * exposed : exposed);
+  if (low >= atLeast) return low;
+  const attack = b.left[me] > 0 ? Math.max(0, b.threat(leader, maps[leader]) - cash) : 0;
   return value + tuning.threats * (meNext ? attack - later * exposed : later * attack - exposed);
 }
 
@@ -135,9 +138,9 @@ export class Duel {
   }
 
   /** A side about to move that can step onto its goal has won; otherwise the static value. */
-  private leaf(maps: Int16Array[], rootNext: boolean, ply: number, threats = true): number {
+  private leaf(maps: Int16Array[], rootNext: boolean, ply: number, threats = true, atLeast = Infinity): number {
     if (canWin(this.b, maps, rootNext ? this.root : this.rival)) return rootNext ? WIN - ply : ply - WIN;
-    return staticValue(this.b, maps, this.root, [this.rival], rootNext, threats);
+    return staticValue(this.b, maps, this.root, [this.rival], rootNext, threats, atLeast);
   }
 
   private choice(m: Move, maps: Int16Array[], ply: number): Choice {
@@ -192,8 +195,9 @@ export class Duel {
 
   private value(maps: Int16Array[], depth: number, alpha: number, beta: number, rootMoves: boolean, ply: number): number {
     this.tick();
-    const now = this.leaf(maps, rootMoves, ply);
-    if (depth === 0 || Math.abs(now) > WIN / 2) return now;
+    if (depth === 0) return this.leaf(maps, rootMoves, ply);
+    // Above the leaves only a win matters here, and the static value's threats are its dear part.
+    if (canWin(this.b, maps, rootMoves ? this.root : this.rival)) return rootMoves ? WIN - ply : ply - WIN;
     const key = this.key(rootMoves);
     const hit = this.table.get(key);
     if (hit && hit.depth >= depth) {
@@ -238,7 +242,10 @@ export class Duel {
     this.replyBest = -1;
     const consider = (m: Move, next: Int16Array[]) => {
       any = true;
-      const v = this.exact(this.choice(m, next, ply), ply + 1);
+      // Only a reply worth less than beta matters, so a bound at or above it will do.
+      const from = apply(b, m);
+      const v = this.leaf(next, true, ply + 1, true, beta);
+      revert(b, m, from);
       if (v < beta) { beta = v; this.replyBest = code(m); }
       return alpha >= beta;
     };

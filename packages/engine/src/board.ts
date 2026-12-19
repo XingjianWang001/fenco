@@ -33,6 +33,15 @@ export class Board {
   private readonly order: Int32Array;
   private readonly through: Float64Array; // shortest paths each wall would cut
   private readonly touched: Int32Array;
+  // For route: per square its distance so far and the search that set it, the search that closed it, and
+  // the open squares as lists per f, chained through link.
+  private readonly gap: Int32Array;
+  private readonly stamp: Int32Array;
+  private readonly closed: Int32Array;
+  private readonly heads: Int32Array;
+  private readonly link: Int32Array;
+  private readonly node: Int32Array;
+  private marks = 0;
   // Both depend only on the walls (and, for a threat, the pawn's square), so transposed lines share them.
   private readonly mapCache = new Map<number, Int16Array[]>();
   private readonly threatCache = new Map<number, Int8Array>();
@@ -48,6 +57,12 @@ export class Board {
     this.order = new Int32Array(n * n);
     this.through = new Float64Array(2 * this.m * this.m);
     this.touched = new Int32Array(2 * this.m * this.m);
+    this.gap = new Int32Array(n * n);
+    this.stamp = new Int32Array(n * n);
+    this.closed = new Int32Array(n * n);
+    this.heads = new Int32Array(2 * n * n + 1); // f = g + base: each below n * n on a reachable square
+    this.link = new Int32Array(4 * n * n + 1); // a square is pushed at most once per neighbour, plus the start
+    this.node = new Int32Array(4 * n * n + 1);
     this.targets = game.pawns.map((_, s) => targetsOf(game, s).map((p) => p.y * n + p.x));
     this.pawns = game.pawns.map((p) => (p ? p.y * n + p.x : -1));
     this.left = [...game.wallsLeft];
@@ -297,6 +312,7 @@ export class Board {
     const from = this.pawns[seat];
     const d0 = map[from];
     if (d0 === 0) return 0;
+    const base = this.maps()!; // the position stands, so nobody is walled off
     const { marked, total } = this.countCuts(seat, map);
     const { through, touched } = this;
     let worst = 0;
@@ -306,10 +322,68 @@ export class Board {
       through[key] = 0;
       if (paths < total - 0.5 || !this.fits(key)) continue;
       this.place(key);
-      const d = this.spread(this.targets[seat])[from];
-      if (d < FAR && d - d0 > worst && this.maps()) worst = d - d0;
+      const d = this.route(from, map);
+      if (d < FAR && d - d0 > worst && this.everyoneThrough(base)) worst = d - d0;
       this.lift(key);
     }
     return worst;
+  }
+
+  /** Every pawn in play still reaches its goal; `base` are the maps from before the latest walls. */
+  private everyoneThrough(base: Int16Array[]): boolean {
+    for (let s = 0; s < this.pawns.length; s++) if (this.pawns[s] >= 0 && this.route(this.pawns[s], base[s]) >= FAR) return false;
+    return true;
+  }
+
+  /**
+   * The length of the shortest route from `from` to a square where `base` is 0, or FAR when walled off.
+   * `base` must be a distance map taken under some of the standing walls: walls only lengthen routes, so it
+   * never overestimates, and an A* search led by it can stop at the first goal square it takes, long
+   * before a whole new map would be done.
+   */
+  route(from: number, base: Int16Array): number {
+    this.searches++;
+    const n = this.n;
+    const last = n * (n - 1);
+    const { cut, gap, stamp, closed, heads, link, node } = this;
+    const mark = ++this.marks;
+    const top = heads.length;
+    heads.fill(-1);
+    if (base[from] >= top) return FAR;
+    gap[from] = 0;
+    stamp[from] = mark;
+    node[0] = from;
+    link[0] = -1;
+    heads[base[from]] = 0;
+    let entries = 1;
+    // With a consistent guide, f = g + base never falls along a route, so buckets are taken in order.
+    for (let f = base[from]; f < top; f++) {
+      while (heads[f] >= 0) {
+        const e = heads[f];
+        heads[f] = link[e];
+        const i = node[e];
+        if (closed[i] === mark) continue;
+        closed[i] = mark;
+        if (base[i] === 0) return gap[i];
+        const g = gap[i] + 1;
+        const x = i % n;
+        for (let d = 0; d < 4; d++) {
+          let j: number;
+          if (d === 0) { if (x === n - 1 || cut[i] & 1) continue; j = i + 1; }
+          else if (d === 1) { if (x === 0 || cut[i - 1] & 1) continue; j = i - 1; }
+          else if (d === 2) { if (i >= last || cut[i] & 2) continue; j = i + n; }
+          else { if (i < n || cut[i - n] & 2) continue; j = i - n; }
+          if (closed[j] === mark || (stamp[j] === mark && gap[j] <= g)) continue;
+          const fj = g + base[j];
+          if (fj >= top) continue; // off the guide's map: can't lead to a goal
+          gap[j] = g;
+          stamp[j] = mark;
+          node[entries] = j;
+          link[entries] = heads[fj];
+          heads[fj] = entries++;
+        }
+      }
+    }
+    return FAR;
   }
 }
