@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyTurn, computerTurn, createGame } from '@fenco/engine';
 import type { LogEntry } from '@fenco/shared';
-import { describeEntry, parseRecord, recordText, replay, stateAt } from './log.ts';
+import { describeEntry, parseRecord, recordText, replay, stateAt, wallKey, wallOwners } from './log.ts';
 import { strings } from './i18n.ts';
 import { cellToView, wallToView } from './view.ts';
 
@@ -37,6 +37,17 @@ describe('game record in words', () => {
     expect(frames[1]).toMatchObject({ pawns: [{ x: 4, y: 7 }, { x: 4, y: 0 }], walls: [{ x: 3, y: 4, o: 'h' }], from: { x: 4, y: 0 } });
     expect(frames[2]).toMatchObject({ pawns: [{ x: 4, y: 7 }, null], from: { x: 4, y: 0 } });
     expect(frames[0].walls).toEqual([]); // earlier frames keep their own walls
+  });
+
+  it('knows who placed each wall, by its crossing', () => {
+    const owners = wallOwners([
+      { type: 'wall', seat: 1, wall: { x: 3, y: 4, o: 'h' } },
+      { type: 'move', seat: 0, from: { x: 4, y: 8 }, to: { x: 4, y: 7 } },
+      { type: 'wall', seat: 0, wall: { x: 5, y: 2, o: 'v' } },
+    ]);
+    expect(owners.get(wallKey({ x: 3, y: 4, o: 'h' }))).toBe(1);
+    expect(owners.get(wallKey({ x: 5, y: 2, o: 'v' }))).toBe(0);
+    expect(owners.get(wallKey({ x: 0, y: 0, o: 'h' }))).toBeUndefined(); // not in the record: no owner, so brass
   });
 
   it('describes a pass and a forfeit', () => {

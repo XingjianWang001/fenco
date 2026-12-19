@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Pos, Wall } from '@fenco/engine';
 import type { RoomView } from '@fenco/shared';
-import { Board, SEAT_COLORS } from './Board.tsx';
+import { Board, SEAT_COLORS, seatClass } from './Board.tsx';
 import { seatName } from './Game.tsx';
 import type { Strings } from './i18n.ts';
-import { entryLine, recordText, replay, stateAt, type Frame } from './log.ts';
+import { entryLine, recordText, replay, stateAt, wallKey, wallOwners, type Frame } from './log.ts';
 import { GAP, Icon } from './Pictures.tsx';
 import { cellToView, wallToView } from './view.ts';
 
@@ -20,6 +20,7 @@ export function Replay({ room, me, t, onClose }: { room: RoomView; me: string; t
   const mySeat = room.seats.findIndex((s) => s.id === me);
   const turns = mySeat >= 0 ? game.sides[mySeat] : 0;
   const frames = useMemo(() => replay(log, game), [log, game.sides, game.size]);
+  const owners = useMemo(() => wallOwners(log), [log]);
   const n = frames.length;
   const name = (seat: number) => seatName(room, seat, me, t);
 
@@ -101,6 +102,7 @@ export function Replay({ room, me, t, onClose }: { room: RoomView; me: string; t
           destinations={[]}
           pendingMove={null}
           pendingWall={null}
+          owners={owners}
           trail={trail}
           label={said}
         />
@@ -142,7 +144,7 @@ export function Replay({ room, me, t, onClose }: { room: RoomView; me: string; t
           {frames.map((f, i) => (
             <li key={i}>
               <button className="thumb" aria-current={index === i + 1 ? 'step' : undefined} onClick={() => go(i + 1)}>
-                <TurnBoard frame={f} size={game.size} turns={turns} label={entryLine(f.entry, i + 1, name(f.entry.seat), game.size, turns, t)} />
+                <TurnBoard frame={f} size={game.size} turns={turns} owners={owners} label={entryLine(f.entry, i + 1, name(f.entry.seat), game.size, turns, t)} />
                 {'timedOut' in f.entry && f.entry.timedOut && <span className="log-late" aria-hidden="true"><Icon name="clock" /></span>}
                 {f.entry.type === 'pass' && <span className="log-word" aria-hidden="true">{t.logPassed}</span>}
                 {f.entry.type === 'forfeit' && <span className="log-word" aria-hidden="true">{t.out}</span>}
@@ -177,9 +179,9 @@ function cellsPath(size: number): string {
   return d;
 }
 
-/** One turn: the board it left. Its wall in full brass over the older ones, the mover at full strength
- *  over the others, and where a step (or a seat that left) started as a dashed ghost. */
-function TurnBoard({ frame, size, turns, label }: { frame: Frame; size: number; turns: number; label: string }) {
+/** One turn: the board it left. Every wall in its owner's colour, this turn's at full strength over the older
+ *  ones, the mover at full strength over the others, and where a step (or a seat that left) started as a dashed ghost. */
+function TurnBoard({ frame, size, turns, owners, label }: { frame: Frame; size: number; turns: number; owners: ReadonlyMap<string, number>; label: string }) {
   const { entry, pawns, walls, from } = frame;
   const view = (p: Pos) => cellToView(p, size, turns);
   const ghost = (entry.type === 'move' || entry.type === 'forfeit') && from ? view(from) : null;
@@ -189,7 +191,7 @@ function TurnBoard({ frame, size, turns, label }: { frame: Frame; size: number; 
       <path className="cell" d={cellsPath(size)} />
       {walls.map((w, i) => {
         const fresh = entry.type === 'wall' && i === walls.length - 1;
-        return <rect key={i} className={`wall${fresh ? ' fresh' : ' old'}`} {...wallRect(wallToView(w, size, turns))} rx={0.1} />;
+        return <rect key={i} className={`wall${seatClass(owners.get(wallKey(w)))}${fresh ? ' fresh' : ' old'}`} {...wallRect(wallToView(w, size, turns))} rx={0.1} />;
       })}
       {ghost && <circle className="log-ghost" cx={ghost.x + 0.5} cy={ghost.y + 0.5} r={0.3} />}
       {pawns.map((p, seat) => {
