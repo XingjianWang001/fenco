@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Board } from './board.ts';
 import { computerTurn } from './computer.ts';
 import { solveRace } from './endgame.ts';
-import { applyTurn, createGame, legalMoves, targetsOf, wallDistance, wallError, type Config, type GameState, type Wall } from './game.ts';
+import { applyTurn, createGame, legalMoves, targetsOf, wallDistance, wallError, type Config, type GameState, type Turn, type Wall } from './game.ts';
 import { hardComputerTurn, positionKey } from './hard.ts';
 
 function seeded(seed: number): () => number {
@@ -146,6 +146,23 @@ describe('hard computer', () => {
     expect(turn.type).toBe('wall');
     const after = applyTurn(threatened, 0, turn) as GameState;
     expect(dist(after, 1)).toBeGreaterThan(1);
+  });
+
+  it('steps rather than spend a wall when the search ties a step with a wall', () => {
+    let ties = 0;
+    for (const seed of [11, 12, 13]) {
+      for (const s of positions({ players: 2 }, seed)) {
+        let last: { turn: Turn; value: number }[] = [];
+        const turn = hardComputerTurn(s, s.turn, seeded(seed), { ...exact, maxDepth: 2, onDepth: (_, choices) => { last = choices; } });
+        if (!last.length) continue;
+        const top = Math.max(...last.map((c) => c.value));
+        const tied = last.filter((c) => Math.abs(c.value - top) < 1e-9);
+        if (!tied.some((c) => c.turn.type === 'move')) continue;
+        if (tied.some((c) => c.turn.type === 'wall')) ties++;
+        expect(turn.type).toBe('move');
+      }
+    }
+    expect(ties).toBeGreaterThan(0); // the rule was exercised
   });
 
   it('does not hand the rival a winning jump', () => {

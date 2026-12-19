@@ -9,6 +9,9 @@ export const TEMPO = 0.5; // moving next is worth half a step in a race
  * Evaluation weights, set from arena runs against the old hard computer (bench/arena.ts, which can
  * override them with ARENA_TUNING). A wall in hand at 0.4 steps won 73% of 120 games; 0.8 won 83%.
  * Scaling a wall's worth by the damage it could do now lost badly (22%): that damage is spent by one wall.
+ * Letting the rival jam our best threat in lastReply (all guards, or only those stopping the walls behind
+ * that threat) scored 49-50% in 400 paired games (arena pair suite) and didn't cut setup walls, so it isn't in.
+ * Neither did scoring each side's narrowest line of crossings to goal: 49.5% at 0.25 a crossing, falling to 42% at 1.
  */
 export const tuning = {
   wall: 0.8, // a wall in hand, in steps

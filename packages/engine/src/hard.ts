@@ -72,8 +72,11 @@ export function hardComputerTurn(game: GameState, seat: number, random: () => nu
     ? duel(b, maps, seat, rivals[0], deadline, penalty, options, turnOf)
     : table(b, maps, seat, deadline, penalty);
   if (!best.length) return computerTurn(game, seat, random); // only walls the search doesn't list are left
-  // Only pick at random within the kind of the best choice: swapping a wall for a step is the costly mistake.
-  const kind = best[0].wall >= 0;
+  // Only pick at random within one kind: swapping a wall for a step is the costly mistake. With two pawns, a
+  // step that ties keeps the wall in hand; the search found nothing the wall buys. Taking the first choice's
+  // kind instead spent walls on setups that only looked equal: the step rule scored 55.9% and 58.0% against
+  // it in two runs of 400 paired games (bench/arena.ts pair).
+  const kind = rivals.length === 1 && best.some((m) => m.wall < 0) ? false : best[0].wall >= 0;
   let pool = best.filter((m) => (m.wall >= 0) === kind);
   // The rival can keep moving while we retrace our steps, so no whole position repeats.
   // Break search ties by progress along the current maze, including necessary detours.
