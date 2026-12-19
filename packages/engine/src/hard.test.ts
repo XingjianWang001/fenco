@@ -101,6 +101,29 @@ describe('two-pawn race solver', () => {
 });
 
 describe('hard computer', () => {
+  it('escapes the two-square shuttle while the opponent keeps advancing', () => {
+    // After ply 54. The rival still has five walls and walks down the right edge.
+    let s: GameState = {
+      ...createGame({ players: 2 }), turns: 54, turn: 1, wallsLeft: [5, 0],
+      pawns: [{ x: 6, y: 4 }, { x: 2, y: 1 }],
+      walls: [
+        ...[[3, 1], [4, 2], [6, 2], [2, 0], [7, 0], [4, 6], [6, 6], [6, 4], [7, 3], [1, 1]]
+          .map(([x, y]) => ({ x, y, o: 'h' as const })),
+        ...[[7, 1], [3, 3], [3, 5], [7, 5], [5, 4]].map(([x, y]) => ({ x, y, o: 'v' as const })),
+      ],
+    };
+    const history = [positionKey(s)];
+    const random = seeded(1);
+    for (const [x, y] of [[7, 4], [8, 4], [8, 5], [8, 6], [8, 7], [7, 7]]) {
+      const turn = hardComputerTurn(s, 1, random, { ...exact, maxDepth: 4, history });
+      s = applyTurn(s, 1, turn) as GameState;
+      history.push(positionKey(s));
+      s = applyTurn(s, 0, { type: 'move', to: { x, y } }) as GameState;
+      history.push(positionKey(s));
+    }
+    expect(dist(s, 1)).toBeLessThan(10);
+  });
+
   it('advances instead of wandering on tied evaluations at ply 43', () => {
     const g: GameState = {
       ...createGame({ players: 2 }), turns: 42, turn: 1, wallsLeft: [6, 0],

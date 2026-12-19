@@ -10,7 +10,8 @@ import { Board } from '../src/board.ts';
 import { hard, hoarder, legacy, normal, racer, schemer, spammer, type Bot } from './bots.ts';
 
 type Job = { suite: string; label: string; opponent: string; players: 2 | 3 | 4; mode: Config['mode']; seed: number; subjectSeat: number; firstSeat: number; scenario?: string };
-type Result = { label: string; seed: number; log: string; won: boolean; finished: boolean; turns: number; ms: number[]; walls: number; moves: number; leftAtLoss: number; threatened: number; defended: number };
+type Result = { label: string; seed: number; log: string; won: boolean; finished: boolean; turns: number; ms: number[]; walls: number; moves: number; leftAtLoss: number; threatened: number; defended: number; stall: number };
+const STALL = 6; // a game counts as stalled once the subject goes this many turns without a new best route
 
 function seeded(seed: number): () => number {
   return () => {
@@ -37,7 +38,7 @@ function scenario(name: string): GameState {
 function jobs(spec: string, games: number): Job[] {
   const [suite, only] = spec.split(':'); // e.g. duel:legacy plays one opponent only
   const out: Job[] = [];
-  const duel = ['legacy', 'normal', 'spammer', 'hoarder', 'schemer', 'racer'].filter((o) => !only || o === only);
+  const duel = ['legacy', 'normal', 'spammer', 'hoarder', 'schemer', 'racer', 'self'].filter((o) => !only || o === only);
   if (suite === 'all' || suite === 'duel') {
     for (const opponent of duel) {
       for (let g = 0; g < games; g++) out.push({ suite: 'duel', label: `2p vs ${opponent}`, opponent, players: 2, mode: 'opposite', seed: g + 1, subjectSeat: g % 2, firstSeat: Math.floor(g / 2) % 2 });
@@ -61,7 +62,7 @@ function jobs(spec: string, games: number): Job[] {
 }
 
 function play(job: Job, subject: Bot): Result {
-  const bots: Record<string, Bot> = { legacy, normal, spammer, hoarder, schemer, racer };
+  const bots: Record<string, Bot> = { legacy, normal, spammer, hoarder, schemer, racer, self: subject };
   const random = seeded(job.seed * 7919 + job.subjectSeat);
   let s = job.scenario ? scenario(job.scenario) : createGame({ players: job.players, mode: job.mode }, job.firstSeat);
   const ms: number[] = [];
@@ -75,6 +76,11 @@ function play(job: Job, subject: Bot): Result {
     const b = new Board(g);
     return g.wallsLeft.some((n, i) => i !== job.subjectSeat && n > 0) ? b.threat(job.subjectSeat, b.maps()![job.subjectSeat]) : 0;
   };
+  // Stall: the subject's turns since its route last reached a new low on the current wall layout.
+  let stall = 0;
+  let layout = -1;
+  let low = Infinity;
+  let since = 0;
   const history = [positionKey(s)];
   const log: string[] = [];
   const fmt = (t: Turn) => (t.type === 'move' ? `m${t.to.x},${t.to.y}` : t.type === 'wall' ? `w${t.wall.x},${t.wall.y}${t.wall.o}` : 'pass');
@@ -82,6 +88,13 @@ function play(job: Job, subject: Bot): Result {
     const seat = s.turn;
     const mine = seat === job.subjectSeat;
     const before = mine && job.players === 2 ? exposure(s) : 0;
+    if (mine) {
+      const b = new Board(s);
+      const route = b.maps()![seat][b.pawns[seat]];
+      if (s.walls.length !== layout) [layout, low, since] = [s.walls.length, route, 0];
+      else if (route < low) [low, since] = [route, 0];
+      else stall = Math.max(stall, ++since);
+    }
     const t0 = performance.now();
     const turn = (mine ? subject : bots[job.opponent])(s, seat, random, history);
     if (mine) {
@@ -102,7 +115,7 @@ function play(job: Job, subject: Bot): Result {
     s = next;
   }
   const won = s.winner === job.subjectSeat;
-  return { label: job.label, seed: job.seed, log: log.join('\n'), won, finished: s.winner !== null, turns: s.turns, ms, walls, moves, leftAtLoss: !won && s.winner !== null ? s.wallsLeft[job.subjectSeat] : -1, threatened, defended };
+  return { label: job.label, seed: job.seed, log: log.join('\n'), won, finished: s.winner !== null, turns: s.turns, ms, walls, moves, leftAtLoss: !won && s.winner !== null ? s.wallsLeft[job.subjectSeat] : -1, threatened, defended, stall };
 }
 
 if (isMainThread) {
@@ -123,7 +136,7 @@ if (isMainThread) {
   const rows = new Map<string, Result[]>();
   for (const r of results) rows.set(r.label, [...(rows.get(r.label) ?? []), r]);
   console.log(`subject=${subjectArg} budget=${budgetArg}ms games=${results.length} in ${((performance.now() - started) / 1000).toFixed(0)}s`);
-  console.log('matchup'.padEnd(36), 'won'.padStart(9), 'unfin', 'turns', 'wall%', 'leftAtLoss', ' defended', '  avg ms', 'p95 ms', 'max ms');
+  console.log('matchup'.padEnd(36), 'won'.padStart(9), 'unfin', 'turns', 'wall%', 'leftAtLoss', ' defended', `stall${STALL}+`, 'longest', '  avg ms', 'p95 ms', 'max ms');
   for (const job of list) {
     const rs = rows.get(job.label);
     if (!rs) continue;
@@ -144,6 +157,8 @@ if (isMainThread) {
         const t = rs.reduce((a, r) => a + r.threatened, 0);
         return t ? `${rs.reduce((a, r) => a + r.defended, 0)}/${t}` : '-';
       })().padStart(9),
+      String(rs.filter((r) => r.stall >= STALL).length).padStart(7),
+      String(Math.max(...rs.map((r) => r.stall))).padStart(7),
       (ms.reduce((a, b) => a + b, 0) / Math.max(1, ms.length)).toFixed(0).padStart(8),
       (ms[Math.floor(ms.length * 0.95)] ?? 0).toFixed(0).padStart(6),
       (ms[ms.length - 1] ?? 0).toFixed(0).padStart(6),
