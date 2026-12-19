@@ -1,0 +1,53 @@
+{
+  "description": "Lockfile guard before edits; typecheck and tests on Stop via .claude/hooks/verify.sh. Deny reading deploy and filing secrets. Ask before history-rewriting git, deploys, merges, and edits to the checks themselves.",
+  "permissions": {
+    "deny": [
+      "Read(/.deploy-private.local.json)",
+      "Read(/.private-credits/**)",
+      "Read(**/.env)"
+    ],
+    "ask": [
+      "Edit(/.claude/settings.json)",
+      "Edit(/.claude/hooks/**)",
+      "Edit(/.github/workflows/**)",
+      "Bash(git push*--force*)",
+      "Bash(git push* -f*)",
+      "Bash(gh pr merge*)",
+      "Bash(*deploy.cmd*)",
+      "Bash(*deploy.ps1*)",
+      "Bash(*deploy-remote.sh*)",
+      "PowerShell(git push*--force*)",
+      "PowerShell(git push* -f*)",
+      "PowerShell(gh pr merge*)",
+      "PowerShell(*deploy.cmd*)",
+      "PowerShell(*deploy.ps1*)",
+      "PowerShell(*deploy-remote.sh*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/.claude/hooks/guard-lockfile.sh\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/verify.sh\"",
+            "timeout": 180,
+            "statusMessage": "Typecheck + tests"
+          }
+        ]
+      }
+    ]
+  }
+}

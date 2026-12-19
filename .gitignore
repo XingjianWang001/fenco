@@ -5,3 +5,5 @@ dist-toy/
 .env
 .deploy-private.local.json
 .private-credits/
+.claude/settings.local.json
+.claude/worktrees/
