@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { DEFAULT_OPTIONS, isValidNickname, type Options } from '@fenco/shared';
+import { DEFAULT_OPTIONS, DIFFICULTIES, isValidNickname, levelFor, levelsFor, type Options } from '@fenco/shared';
 import { TOY } from './edition.ts';
 import type { Strings } from './i18n.ts';
 import { GoalPicture, PawnRow } from './Pictures.tsx';
@@ -32,9 +32,10 @@ export function Segmented<T extends string | number>({ label, value, options, on
   );
 }
 
-export function Difficulty({ t, options, onChange }: { t: Strings; options: Options; onChange: (options: Options) => void }) {
-  return <Segmented label={t.difficulty} value={options.difficulty ?? 'normal'}
-    options={(['normal', 'hard'] as const).map((value) => ({ value, label: t[value], picture: t[value] }))}
+/** Expert shows only for two players; with more, an expert pick shows (and plays) as hard. */
+export function Difficulty({ t, players, options, onChange }: { t: Strings; players: number; options: Options; onChange: (options: Options) => void }) {
+  return <Segmented label={t.difficulty} value={levelFor(players, options.difficulty)}
+    options={levelsFor(players).map((value) => ({ value, label: t[value], picture: t[value] }))}
     onChange={(difficulty) => onChange({ ...options, difficulty })} />;
 }
 
@@ -52,7 +53,7 @@ export function Entry({ t, linkCode, actions }: EntryProps) {
   const [view, setView] = useState<'menu' | 'solo' | 'multi'>(linkCode ? 'multi' : 'menu');
   const saved = stored<{ seats: number; options: Options }>(SOLO_KEY);
   const [seats, setSeats] = useState(saved?.seats ?? 2);
-  const [options, setOptions] = useState<Options>({ mode: saved?.options?.mode ?? DEFAULT_OPTIONS.mode, difficulty: saved?.options?.difficulty === 'hard' ? 'hard' : 'normal' });
+  const [options, setOptions] = useState<Options>({ mode: saved?.options?.mode ?? DEFAULT_OPTIONS.mode, difficulty: DIFFICULTIES.find((d) => d === saved?.options?.difficulty) ?? 'normal' });
   const [name, setName] = useState(stored<string>(NAME_KEY) ?? '');
   const [code, setCode] = useState(linkCode ?? '');
   const nameOk = TOY || isValidNickname(name);
@@ -73,10 +74,10 @@ export function Entry({ t, linkCode, actions }: EntryProps) {
       )}
 
       {view === 'solo' && (
-        <form className="entry-form" onSubmit={(e) => { e.preventDefault(); store(SOLO_KEY, { seats, options }); actions.solo(seats, options); }}>
+        <form className="entry-form" onSubmit={(e) => { e.preventDefault(); store(SOLO_KEY, { seats, options }); actions.solo(seats, { ...options, difficulty: levelFor(seats, options.difficulty) }); }}>
           <Segmented label={t.seats} value={seats} options={[2, 3, 4].map((n) => ({ value: n, label: t.players(n), picture: <PawnRow n={n} /> }))} onChange={setSeats} />
           {seats >= 3 && <Segmented label={t.mode} value={options.mode} options={goalOptions(t)} onChange={(mode) => setOptions({ ...options, mode })} />}
-          <Difficulty t={t} options={options} onChange={setOptions} />
+          <Difficulty t={t} players={seats} options={options} onChange={setOptions} />
           <button className="primary big" type="submit">{t.start}</button>
           <button className="text" type="button" onClick={() => setView('menu')}>{t.back}</button>
         </form>

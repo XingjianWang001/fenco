@@ -90,6 +90,40 @@ describe('Room', () => {
     expect(room.game!.pawns[1]).toEqual({ x: 4, y: 1 });
   });
 
+  it('gives an expert computer four times the hard thinking time', () => {
+    const budgets: Record<string, unknown> = {};
+    for (const difficulty of ['hard', 'expert'] as const) {
+      const think = vi.fn(() => new Promise<Turn>(() => {}));
+      const room = newRoom(hooks(), { think });
+      const host = room.addHuman('Ann', 's1');
+      room.addComputer(host.id);
+      room.setOptions(host.id, { mode: 'opposite', difficulty });
+      room.start(host.id);
+      room.playTurn(host.id, { type: 'move', to: { x: 4, y: 7 } });
+      expect(think).toHaveBeenCalledTimes(1);
+      budgets[difficulty] = (think.mock.calls[0] as unknown[])[3];
+    }
+    expect(budgets).toEqual({ hard: 650, expert: 2600 });
+  });
+
+  it('plays an expert pick as hard once a room has three players, and keeps it hard', () => {
+    const solo = newRoom();
+    solo.startSolo('s1', 3, { mode: 'opposite', difficulty: 'expert' });
+    expect(solo.options.difficulty).toBe('hard');
+
+    const room = newRoom();
+    const host = room.addHuman('Ann', 's1');
+    room.addComputer(host.id);
+    room.setOptions(host.id, { mode: 'opposite', difficulty: 'expert' });
+    expect(room.options.difficulty).toBe('expert');
+    const third = room.addHuman('Bo', 's2');
+    expect(room.options.difficulty).toBe('hard');
+    room.setOptions(host.id, { mode: 'opposite', difficulty: 'expert' });
+    expect(room.options.difficulty).toBe('hard');
+    room.removePlayer(host.id, third.id);
+    expect(room.options.difficulty).toBe('hard');
+  });
+
   it('falls back to the normal strategy when a hard computer fails to think', async () => {
     const room = newRoom(hooks(), { think: () => Promise.reject(new Error('worker died')) });
     vi.spyOn(console, 'error').mockImplementation(() => {});

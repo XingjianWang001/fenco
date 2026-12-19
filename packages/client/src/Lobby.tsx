@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { MAX_SEATS, type ClientIntent, type RoomView } from '@fenco/shared';
 import { SEAT_COLORS } from './Board.tsx';
 import { Difficulty, goalOptions, Segmented } from './Entry.tsx';
+import { computerName } from './Game.tsx';
 import { inviteLink, toyQrCode, toyShare } from './edition.ts';
 import type { Strings } from './i18n.ts';
 import { GoalPicture, Icon } from './Pictures.tsx';
@@ -39,7 +40,7 @@ export function Lobby({ room, me, t, send }: LobbyProps) {
 
   const name = (p: RoomView['players'][number]) => {
     if (p.id === me) return t.you;
-    return p.isComputer ? t.computer(p.name) + (room.options.difficulty === 'hard' ? ' · ' + t.hard : '') : p.name;
+    return p.isComputer ? computerName(p.name, room, t) : p.name;
   };
   const enough = room.players.length >= 2;
 
@@ -88,7 +89,7 @@ export function Lobby({ room, me, t, send }: LobbyProps) {
               <Segmented label={t.mode} value={room.options.mode} options={goalOptions(t)} onChange={(mode) => send({ type: 'setOptions', options: { ...room.options, mode } })} />
             )}
             {room.players.some((p) => p.isComputer) && (
-              <Difficulty t={t} options={room.options} onChange={(options) => send({ type: 'setOptions', options })} />
+              <Difficulty t={t} players={room.players.length} options={room.options} onChange={(options) => send({ type: 'setOptions', options })} />
             )}
             <button className="primary big start" disabled={!enough} onClick={() => send({ type: 'startGame' })}>
               <span className={enough ? '' : 'hidden'}>{t.start}</span>

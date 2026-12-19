@@ -9,7 +9,19 @@ export const TURN_TIMEOUT_MS = 45_000;
 export const DISCONNECT_GRACE_MS = 60_000;
 export const MAX_SEATS = 4;
 
-export type Options = { mode: Mode; difficulty?: 'normal' | 'hard' };
+export type Difficulty = 'normal' | 'hard' | 'expert';
+export const DIFFICULTIES: readonly Difficulty[] = ['normal', 'hard', 'expert'];
+export type Options = { mode: Mode; difficulty?: Difficulty };
+
+/** The levels a room of `players` can pick: expert only with two (docs/spec.md). */
+export function levelsFor(players: number): readonly Difficulty[] {
+  return players <= 2 ? DIFFICULTIES : DIFFICULTIES.filter((d) => d !== 'expert');
+}
+
+/** The level a room of `players` plays at: an expert pick becomes hard with three or four. */
+export function levelFor(players: number, difficulty: Difficulty = 'normal'): Difficulty {
+  return levelsFor(players).includes(difficulty) ? difficulty : 'hard';
+}
 export const DEFAULT_OPTIONS: Options = { mode: 'opposite' };
 
 export type ClientIntent =
@@ -33,8 +45,9 @@ function parseOptions(raw: unknown): Options | null {
   const r = (raw ?? {}) as Record<string, unknown>;
   if (r.mode !== 'opposite' && r.mode !== 'center') return null;
   if (r.difficulty === undefined) return { mode: r.mode }; // older v2 clients play normal
-  if (r.difficulty !== 'normal' && r.difficulty !== 'hard') return null;
-  return { mode: r.mode, difficulty: r.difficulty };
+  const difficulty = DIFFICULTIES.find((d) => d === r.difficulty);
+  if (!difficulty) return null;
+  return { mode: r.mode, difficulty };
 }
 
 function parsePos(raw: unknown): Pos | null {

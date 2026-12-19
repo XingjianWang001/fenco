@@ -171,12 +171,15 @@ async function main() {
   // Solo: two players
   await click('^单人$');
   await waitFor('.segmented');
-  await click('^困难$');
-  await waitFor('[aria-label="困难"][aria-checked="true"]');
+  await click('^超强$');
+  await waitFor('[aria-label="超强"][aria-checked="true"]');
   await click('^玩家 3/4$');
+  await waitFor('[aria-label="困难"][aria-checked="true"]'); // expert is two-player only: shown as hard
+  if (await evaluate(`!!document.querySelector('[aria-label="超强"]')`)) throw new Error('expert offered for three players');
   await sleep(1000);
   await shot('2-solo-setup');
   await click('^玩家 2/4$');
+  await waitFor('[aria-label="超强"][aria-checked="true"]');
   await click('^开始$');
   await waitFor('.board');
   await sleep(400);

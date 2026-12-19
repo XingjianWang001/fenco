@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { applyTurn, computerTurn, hardComputerTurn, createGame, forfeit, positionKey, type GameState, type Turn } from '@fenco/engine';
+import { applyTurn, computerTurn, hardComputerTurn, createGame, forfeit, positionKey, thinkingMs, type GameState, type Turn } from '@fenco/engine';
 import {
-  DEFAULT_OPTIONS, DISCONNECT_GRACE_MS, isValidNickname, MAX_SEATS, TURN_TIMEOUT_MS,
+  DEFAULT_OPTIONS, DISCONNECT_GRACE_MS, isValidNickname, levelFor, MAX_SEATS, TURN_TIMEOUT_MS,
   type ErrorCode, type LogEntry, type Options, type RoomView,
 } from '@fenco/shared';
 
@@ -32,8 +32,8 @@ export interface RoomHooks {
   onLog?(room: Room, line: string): void;
 }
 
-/** A hard computer's turn; `history` holds positionKey of every position so far this game. */
-export type Think = (game: GameState, seat: number, history: readonly string[]) => Turn | Promise<Turn>;
+/** A hard or expert computer's turn; `history` holds positionKey of every position so far this game. */
+export type Think = (game: GameState, seat: number, history: readonly string[], budgetMs: number) => Turn | Promise<Turn>;
 
 export interface RoomOptions {
   computerDelayMs?: number;
@@ -96,6 +96,7 @@ export class Room {
     const player: Player = { id: newId(), name: name.trim(), secret: randomBytes(16).toString('hex'), socketId, isComputer: false, connected: true, score: 0, wantsRematch: false };
     this.players.push(player);
     if (!this.hostId) this.hostId = player.id;
+    this.fitLevel();
     this.resetVotes();
     this.changed();
     return player;
@@ -124,6 +125,7 @@ export class Room {
     if (this.players.length >= MAX_SEATS) throw new ClientError('roomFull');
     const n = this.players.filter((p) => p.isComputer).length + 1;
     this.players.push({ id: newId(), name: String(n), secret: '', socketId: '', isComputer: true, connected: true, score: 0, wantsRematch: true });
+    this.fitLevel();
     this.resetVotes();
     this.changed();
   }
@@ -141,7 +143,14 @@ export class Room {
   setOptions(byId: string, options: Options): void {
     this.requireHost(byId);
     this.options = options;
+    this.fitLevel();
     this.changed();
+  }
+
+  /** Expert is two-player only: a third player turns an expert room hard, and it stays hard. */
+  private fitLevel(): void {
+    const d = this.options.difficulty;
+    if (d) this.options = { ...this.options, difficulty: levelFor(this.players.length, d) };
   }
 
   /** Solo Mode: you plus computers, started in one step; the room is never joinable. */
@@ -328,7 +337,8 @@ export class Room {
     const auto = (timedOut = false) => {
       if (this.game === game) this.apply(computerTurn(game, seat, this.config.random), timedOut);
     };
-    if (player?.isComputer && this.options.difficulty === 'hard') {
+    const level = this.options.difficulty;
+    if (player?.isComputer && (level === 'hard' || level === 'expert')) {
       // Think while the delay runs; play once both are done.
       let chosen: Turn | null = null;
       let due = false;
@@ -341,8 +351,8 @@ export class Room {
           auto();
         }
       };
-      const think = this.config.think ?? ((g, s, history) => hardComputerTurn(g, s, this.config.random, { history }));
-      const thought = think(game, seat, [...this.history]);
+      const think = this.config.think ?? ((g, s, history, budgetMs) => hardComputerTurn(g, s, this.config.random, { history, budgetMs }));
+      const thought = think(game, seat, [...this.history], thinkingMs(game.config.players, level === 'expert'));
       if (thought instanceof Promise) {
         thought.then((turn) => { chosen = turn; }, (e) => {
           console.error('hard computer failed; playing the normal strategy', e);

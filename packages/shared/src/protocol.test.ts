@@ -13,12 +13,12 @@ describe('parseClientIntent', () => {
       .toEqual({ type: 'setOptions', options: { mode: 'center' } });
   });
 
-  it('accepts both computer levels and rejects unknown values', () => {
-    for (const difficulty of ['normal', 'hard']) {
+  it('accepts every computer level and rejects unknown values', () => {
+    for (const difficulty of ['normal', 'hard', 'expert']) {
       const intent = { type: 'startSolo', seats: 2, options: { mode: 'opposite', difficulty } };
       expect(parseClientIntent(intent)).toEqual(intent);
     }
-    expect(parseClientIntent({ type: 'setOptions', options: { mode: 'center', difficulty: 'expert' } })).toBeNull();
+    expect(parseClientIntent({ type: 'setOptions', options: { mode: 'center', difficulty: 'master' } })).toBeNull();
   });
 
   it('rejects malformed turns and options', () => {
