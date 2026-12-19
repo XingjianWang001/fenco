@@ -321,6 +321,12 @@ button.add:hover:not(:disabled) { background: none; color: var(--ink); }
 .seat-meta { grid-area: meta; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .walls { display: inline-flex; align-items: center; gap: 5px; }
 .seat-status { grid-area: meta; justify-self: end; font-size: 12px; color: var(--ink-3); }
+.seat-status.thinking { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); }
+.thinking-dots { display: inline-flex; gap: 2px; }
+.thinking-dots i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: 0.25; animation: think 1.2s ease-in-out infinite; }
+.thinking-dots i:nth-child(2) { animation-delay: 160ms; }
+.thinking-dots i:nth-child(3) { animation-delay: 320ms; }
+@keyframes think { 30% { opacity: 1; } 60% { opacity: 0.25; } }
 .seat.to-move { border-color: var(--walnut); box-shadow: 0 0 0 1px var(--walnut); }
 .seat.out { opacity: 0.5; }
 .seat.winner { border-color: var(--brass-lo); box-shadow: 0 0 0 1px var(--brass-lo); }
@@ -487,4 +493,5 @@ dialog.confirm p { margin: 0 0 16px; line-height: 1.6; }
   *, *::before, *::after { animation-duration: 120ms !important; animation-delay: 0ms !important; transition-duration: 0ms !important; }
   .masthead-title, .entry-mark, .entry-form, .mark-wall, dialog.panel[open] { animation-name: fade !important; }
   @keyframes fade { from { opacity: 0; } }
+  .thinking-dots i { animation: none !important; opacity: 0.6; } /* a 120ms loop would flicker */
 }

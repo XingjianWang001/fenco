@@ -55,6 +55,7 @@ function Seats({ room, me, t, deadline }: { room: RoomView; me: string; t: Strin
             <span className={`swatch seat-${SEAT_COLORS[seat]}`} aria-hidden="true" />
             <span className="seat-name">{seatName(room, seat, me, t)}</span>
             {player && !player.connected && <span className="seat-status">{t.offline}</span>}
+            {toMove && s.isComputer && <Thinking t={t} />}
             <span className="seat-meta">
               {out ? t.out : <span className="walls" role="img" aria-label={t.wallsLeft(game.wallsLeft[seat])}><WallPip /><span aria-hidden="true">{game.wallsLeft[seat]}</span></span>}
               {player && player.score > 0 && <span>{t.score(player.score)}</span>}
@@ -64,6 +65,16 @@ function Seats({ room, me, t, deadline }: { room: RoomView; me: string; t: Strin
         );
       })}
     </ol>
+  );
+}
+
+// A computer's whole turn is its think (search plus the pause before it plays), so its seat says so until it moves.
+function Thinking({ t }: { t: Strings }) {
+  return (
+    <span className="seat-status thinking">
+      {t.thinking}
+      <span className="thinking-dots" aria-hidden="true"><i /><i /><i /></span>
+    </span>
   );
 }
 
@@ -269,7 +280,7 @@ function Table({ room, game, me, mySeat, turns, myTurn, t, send }: TableProps) {
   const winner = game.winner;
   let prompt: string;
   if (winner !== null) prompt = winner === mySeat ? t.youWin : t.wins(seatName(room, winner, me, t));
-  else if (!myTurn) prompt = t.waitingFor(seatName(room, game.turn, me, t));
+  else if (!myTurn) prompt = (room.seats[game.turn]?.isComputer ? t.thinkingFor : t.waitingFor)(seatName(room, game.turn, me, t));
   else if (passOnly) prompt = t.passing;
   else if (sent) prompt = t.sending;
   else if (jump) prompt = t.pickJumpSide;
