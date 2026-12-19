@@ -3,6 +3,7 @@ import { anyLegalWall, legalMoves, wallError, type GameState, type Pos, type Tur
 import type { ClientIntent, RoomView } from '@fenco/shared';
 import { Board, SEAT_COLORS } from './Board.tsx';
 import type { Strings } from './i18n.ts';
+import { wallOwners } from './log.ts';
 import { ArrowKeys, StepGlyph, WallGlyph, WallPip } from './Pictures.tsx';
 import { cellToModel, cellToView, nearestSlot, offBoard, pointTarget, wallToModel, wallToView } from './view.ts';
 
@@ -102,6 +103,7 @@ function Table({ room, game, me, mySeat, turns, myTurn, t, send }: TableProps) {
   const canMove = destinations.length > 0;
   const canWall = useMemo(() => myTurn && anyLegalWall(game, seat), [myTurn, game, seat]);
   const passOnly = myTurn && !canMove && !canWall;
+  const owners = useMemo(() => wallOwners(room.log ?? []), [room.log]); // a server from before the record sends none
   const [move, setMove] = useState<Pos | null>(null);
   const [wall, setWall] = useState<Wall | null>(null); // model coordinates; a preview until sent
   const [keyWall, setKeyWall] = useState(false); // the preview is steered by the keyboard
@@ -283,6 +285,7 @@ function Table({ room, game, me, mySeat, turns, myTurn, t, send }: TableProps) {
           destinations={live && !keyWall ? jump ?? destinations : []}
           pendingMove={move}
           pendingWall={wall && (live || sent) ? { wall, legal: wallLegal } : null}
+          owners={owners}
           aim={held === 'on' && heldByTouch}
           label={prompt}
           onCell={live && canMove ? step : undefined}

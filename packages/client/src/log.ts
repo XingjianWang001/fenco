@@ -29,6 +29,16 @@ export function replay(log: readonly LogEntry[], game: Pick<GameState, 'sides' |
   });
 }
 
+/** A wall's crossing; no two walls share one, so it names the wall. */
+export const wallKey = (w: Wall) => `${w.x},${w.y}`;
+
+/** Who placed each wall, by its crossing, from the record. A wall the record lacks has no owner. */
+export function wallOwners(log: readonly LogEntry[]): Map<string, number> {
+  const owners = new Map<string, number>();
+  for (const e of log) if (e.type === 'wall') owners.set(wallKey(e.wall), e.seat);
+  return owners;
+}
+
 /** One entry of the game record in words, for screen readers, from your chair (`turns` as in view.ts). */
 export function describeEntry(e: LogEntry, size: number, turns: number, t: Strings): string {
   switch (e.type) {

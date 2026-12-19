@@ -1,8 +1,12 @@
 import { useRef } from 'react';
 import { homeOf, targetsOf, type GameState, type Pos, type Wall } from '@fenco/engine';
+import { wallKey } from './log.ts';
 import { cellToModel, cellToView, wallToView } from './view.ts';
 
 export const SEAT_COLORS = ['ivory', 'ebony', 'vermilion', 'celadon'] as const;
+
+/** ` seat-<colour>` for a seat, or nothing when there is none (a wall nobody owns stays brass). */
+export const seatClass = (seat: number | undefined) => (seat === undefined ? '' : ` seat-${SEAT_COLORS[seat]}`);
 
 export interface BoardProps {
   game: GameState;
@@ -14,6 +18,8 @@ export interface BoardProps {
   destinations: Pos[];
   pendingMove: Pos | null;
   pendingWall: { wall: Wall; legal: boolean } | null;
+  /** Who placed each wall, by `wallKey`; a wall with no owner is drawn in brass. */
+  owners?: ReadonlyMap<string, number>;
   /** The pending wall is under a finger: draw a crosshair through it out to the frame, so it shows past the fingertip. */
   aim?: boolean;
   label: string;
@@ -217,9 +223,9 @@ export function Board(props: BoardProps) {
       )}
       {game.walls.map((w, i) => {
         const r = wallRect(wallToView(w, size, turns));
-        return <rect key={`w${i}`} className={`wall${i === game.walls.length - 1 ? ' latest' : ''}`} {...r} rx={0.07} />;
+        return <rect key={`w${i}`} className={`wall${seatClass(props.owners?.get(wallKey(w)))}${i === game.walls.length - 1 ? ' latest' : ''}`} {...r} rx={0.07} />;
       })}
-      {pendingWall && <rect className={`wall preview${pendingWall.legal ? '' : ' illegal'}`} {...wallRect(wallToView(pendingWall.wall, size, turns))} rx={0.07} />}
+      {pendingWall && <rect className={`wall preview${seatClass(mySeat ?? undefined)}${pendingWall.legal ? '' : ' illegal'}`} {...wallRect(wallToView(pendingWall.wall, size, turns))} rx={0.07} />}
       {game.pawns.map((pawn, seat) => {
         if (!pawn) return null;
         const moved = pendingMove && seat === mySeat;
