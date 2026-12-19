@@ -12,6 +12,9 @@ export const TEMPO = 0.5; // moving next is worth half a step in a race
  * Letting the rival jam our best threat in lastReply (all guards, or only those stopping the walls behind
  * that threat) scored 49-50% in 400 paired games (arena pair suite) and didn't cut setup walls, so it isn't in.
  * Neither did scoring each side's narrowest line of crossings to goal: 49.5% at 0.25 a crossing, falling to 42% at 1.
+ * Out of time part way through a depth, taking a choice that had beaten the last best there scored 52.8% in 400
+ * paired games (95% interval 48.7-56.8%); with that, 30% more time once the last best dropped a step deeper
+ * down scored 51.5% in 800 (48.5-54.5%). Neither held up, so both are out.
  */
 export const tuning = {
   wall: 0.8, // a wall in hand, in steps
