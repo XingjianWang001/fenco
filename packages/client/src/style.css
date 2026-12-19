@@ -353,7 +353,7 @@ button.add:hover:not(:disabled) { background: none; color: var(--ink); }
    (Ebony, darker than the groove it sits in, takes a maple rim instead). */
 .wall { --wall: var(--brass); --wall-rim: var(--brass-lo); fill: var(--wall); stroke: var(--wall-rim); stroke-width: 0.03; }
 .wall.seat-ivory { --wall: var(--ivory); --wall-rim: oklch(0.6 0.035 70); }
-.wall.seat-ebony { --wall: var(--ebony); --wall-rim: oklch(0.66 0.06 70); }
+.wall.seat-ebony { --wall: var(--ebony); --wall-rim: oklch(0.84 0.06 80); stroke-width: 0.06; }
 .wall.seat-vermilion { --wall: var(--vermilion); --wall-rim: oklch(0.43 0.13 33); }
 .wall.seat-celadon { --wall: var(--celadon); --wall-rim: oklch(0.45 0.07 170); }
 .wall.latest { animation: set 360ms var(--ease-out); }
