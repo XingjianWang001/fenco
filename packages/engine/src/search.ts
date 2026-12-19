@@ -15,12 +15,29 @@ export const TEMPO = 0.5; // moving next is worth half a step in a race
  * Out of time part way through a depth, taking a choice that had beaten the last best there scored 52.8% in 400
  * paired games (95% interval 48.7-56.8%); with that, 30% more time once the last best dropped a step deeper
  * down scored 51.5% in 800 (48.5-54.5%). Neither held up, so both are out.
+ * Each wall in hand beyond the last worth `decay` times the one before: 1.05 scored 55.5%, 57.1% and 56.1% against
+ * a flat 0.8 in 400, 800 and 800 paired games (each 95% interval above 50%), and 16/80 to 12/80 against Blocade's
+ * Euler and Turing (not significant). 1.1 hoarded walls it never used (54.5%, 49.5-59.5%); 0.9, spending walls
+ * sooner, lost badly (36.8%).
  */
 export const tuning = {
-  wall: 0.8, // a wall in hand, in steps
+  wall: 0.8, // the last wall in hand, in steps
   later: 0.5, // a wall threat the other side must answer first counts this much
   threats: 1, // weight of both sides' best wall threat
+  decay: 1.05, // each further wall in hand is worth this many times the one before it
 };
+
+/**
+ * What `k` walls in hand are worth, in steps: `wall` for the last one, times `decay` for each one beyond it.
+ * Only with two pawns in play: with more, the multi suite did no better for it (127/320 against 140/320 flat).
+ */
+function worth(k: number, duel: boolean): number {
+  const { wall } = tuning;
+  const decay = duel ? tuning.decay : 1;
+  let sum = 0;
+  for (let i = 0, w = wall; i < k; i++, w *= decay) sum += w;
+  return sum;
+}
 
 export const clock = Date.now; // taken at load, so fake test timers can't stop it
 export class Timeout extends Error {}
@@ -74,16 +91,21 @@ export function staticValue(b: Board, maps: Int16Array[], me: number, rivals: nu
     sum += d;
     if (d < lead || (d === lead && b.left[r] > b.left[leader])) { lead = d; leader = r; }
   }
-  const { wall, later } = tuning;
-  let value = lead - mine + (meNext ? TEMPO : -TEMPO) + wall * (b.left[me] - b.left[leader]);
+  const { later } = tuning;
+  const duel = rivals.length === 1;
+  let value = lead - mine + (meNext ? TEMPO : -TEMPO) + worth(b.left[me], duel) - worth(b.left[leader], duel);
   if (rivals.length > 1) value += 0.01 * sum;
   if (!threats) return value;
-  const cash = 1 + wall; // placing a wall costs a turn and a wall in hand
-  const exposed = rivals.some((r) => b.left[r] > 0) ? Math.max(0, b.threat(me, maps[me]) - cash) : 0;
+  // Placing a wall costs a turn and the wall: what the placer's walls in hand lose by it.
+  const cash = (seat: number) => {
+    const k = Math.max(1, b.left[seat]);
+    return 1 + worth(k, duel) - worth(k - 1, duel);
+  };
+  const exposed = rivals.some((r) => b.left[r] > 0) ? Math.max(0, b.threat(me, maps[me]) - cash(leader)) : 0;
   // Our threat only adds: when the value is at least `atLeast` without it, that bound will do.
   const low = value - tuning.threats * (meNext ? later * exposed : exposed);
   if (low >= atLeast) return low;
-  const attack = b.left[me] > 0 ? Math.max(0, b.threat(leader, maps[leader]) - cash) : 0;
+  const attack = b.left[me] > 0 ? Math.max(0, b.threat(leader, maps[leader]) - cash(me)) : 0;
   return value + tuning.threats * (meNext ? attack - later * exposed : later * attack - exposed);
 }
 
