@@ -7,3 +7,4 @@ dist-toy/
 .private-credits/
 .claude/settings.local.json
 .claude/worktrees/
+packages/engine/bench/records/

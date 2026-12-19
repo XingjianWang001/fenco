@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createGame } from '@fenco/engine';
+import { applyTurn, computerTurn, createGame } from '@fenco/engine';
 import type { LogEntry } from '@fenco/shared';
-import { describeEntry, recordText, replay, stateAt } from './log.ts';
+import { describeEntry, parseRecord, recordText, replay, stateAt } from './log.ts';
 import { strings } from './i18n.ts';
+import { cellToView, wallToView } from './view.ts';
 
 const zh = strings('zh');
 const en = strings('en');
@@ -66,6 +67,59 @@ describe('game record in words', () => {
       '2. 电脑 1：横墙在 (4,5)(5,5) 下方（超时代走）',
       '电脑 1 获胜',
     ]);
+  });
+});
+
+describe('reading a copied record back', () => {
+  /** A whole game between normal computers, logged as the server logs it. */
+  function played(players: 2 | 3 | 4, mode: 'opposite' | 'center', first: number, seed: number) {
+    let r = seed;
+    const random = () => ((r = (r * 1103515245 + 12345) % 2147483648) / 2147483648);
+    let s = createGame({ players, mode }, first);
+    const log: LogEntry[] = [];
+    while (s.winner === null && s.turns < 400) {
+      const seat = s.turn;
+      const turn = computerTurn(s, seat, random);
+      if (turn.type === 'move') log.push({ type: 'move', seat, from: s.pawns[seat]!, to: turn.to });
+      else if (turn.type === 'wall') log.push({ type: 'wall', seat, wall: turn.wall, ...(log.length % 5 === 0 ? { timedOut: true as const } : {}) });
+      else log.push({ type: 'pass', seat });
+      const next = applyTurn(s, seat, turn);
+      if ('error' in next) throw new Error(next.error);
+      s = next;
+    }
+    return { log, game: s };
+  }
+
+  it('reads the sample record', () => {
+    const text = ['封锁棋 · 对边', zh.logNote, '1. 你：↑ 到 (5,8)', '2. 电脑 1：横墙在 (4,5)(5,5) 下方（超时代走）'].join('\n');
+    const { names, plays, end } = parseRecord(text);
+    expect(plays.map((p) => p.turn?.type)).toEqual(['move', 'wall']);
+    expect(plays[1].timedOut).toBe(true);
+    expect(names[end.turn]).toBe('你');
+    expect(end.wallsLeft).toEqual(names[0] === '你' ? [10, 9] : [9, 10]);
+  });
+
+  for (const [players, mode, viewer, first, t] of [[2, 'opposite', 0, 0, zh], [2, 'opposite', 1, 1, en], [3, 'opposite', 2, 1, zh], [4, 'center', 3, 2, en]] as const) {
+    it(`replays a ${players}-player ${mode} game seen from seat ${viewer} (${t === zh ? 'zh' : 'en'})`, () => {
+      const { log, game } = played(players, mode, first, 7 + players + viewer);
+      const turns = game.sides[viewer];
+      const text = recordText(log, game, turns, (s) => (s === viewer ? t.you : `${t === zh ? '电脑' : 'Computer'} ${s}`), t);
+      const parsed = parseRecord(text);
+      expect(parsed.plays).toHaveLength(log.length);
+      // The same game up to turning the whole board round: compare it as the reader saw it.
+      const look = (g: typeof game, k: number) => ({
+        pawns: g.pawns.map((p) => JSON.stringify(p ? cellToView(p, g.size, k) : null)).sort(),
+        walls: g.walls.map((w) => wallToView(w, g.size, k)),
+        left: [...g.wallsLeft].sort(),
+      });
+      expect(look(parsed.end, parsed.turns)).toEqual(look(game, turns));
+      expect(parsed.names[parsed.end.winner ?? 0] === t.you).toBe(game.winner === viewer);
+      expect(parsed.plays.filter((p) => p.timedOut)).toHaveLength(log.filter((e) => 'timedOut' in e).length);
+    });
+  }
+
+  it('says which turn it cannot follow', () => {
+    expect(() => parseRecord('封锁棋 · 对边\n1. 你：↑ 到 (5,8)\n2. 电脑 1：↓ 到 (5,5)')).toThrow(/turn 2/);
   });
 });
 

@@ -52,21 +52,31 @@ export function hardComputerTurn(game: GameState, seat: number, random: () => nu
   const seen = new Map<string, number>();
   for (const k of options.history ?? []) seen.set(k, (seen.get(k) ?? 0) + 1);
   const rivals = rivalsOf(b, seat);
+  // Moving rivals mask a shuttle in the whole position key, so also count the turns we have wasted on
+  // this wall layout. Every one beyond the first marks down steps that don't advance, without limit, so
+  // waiting about can't outvalue moving on for long. Walls only go up, so a new wall starts the count
+  // again, and there are only so many walls.
+  let delay = 0;
+  if (options.history) delay = Math.max(0, wasted(b, maps[seat], seat, options.history) - 1);
   const penalty = (m: Move): number => {
     if (!seen.size || m.wall >= 0) return 0; // a wall always makes a new position
     const from = b.pawns[seat];
     b.pawns[seat] = m.to;
     const times = seen.get(keyOf(b, rivals[0])) ?? 0;
     b.pawns[seat] = from;
-    return REPEAT * times;
+    const advancing = maps[seat][m.to] < maps[seat][from];
+    return REPEAT * Math.max(times, advancing ? 0 : delay);
   };
 
   const best = rivals.length === 1
     ? duel(b, maps, seat, rivals[0], deadline, penalty, options, turnOf)
     : table(b, maps, seat, deadline, penalty);
   if (!best.length) return computerTurn(game, seat, random); // only walls the search doesn't list are left
-  // Only pick at random within the kind of the best choice: swapping a wall for a step is the costly mistake.
-  const kind = best[0].wall >= 0;
+  // Only pick at random within one kind: swapping a wall for a step is the costly mistake. With two pawns, a
+  // step that ties keeps the wall in hand; the search found nothing the wall buys. Taking the first choice's
+  // kind instead spent walls on setups that only looked equal: the step rule scored 55.9% and 58.0% against
+  // it in two runs of 400 paired games (bench/arena.ts pair).
+  const kind = rivals.length === 1 && best.some((m) => m.wall < 0) ? false : best[0].wall >= 0;
   let pool = best.filter((m) => (m.wall >= 0) === kind);
   // The rival can keep moving while we retrace our steps, so no whole position repeats.
   // Break search ties by progress along the current maze, including necessary detours.
@@ -75,6 +85,25 @@ export function hardComputerTurn(game: GameState, seat: number, random: () => nu
     pool = pool.filter((m) => maps[seat][m.to] === shortest);
   }
   return checked(turnOf(pool[Math.floor(random() * pool.length)]));
+}
+
+/**
+ * Turns `seat` has wasted on the current wall layout, by `history`: the turns it has had since the
+ * layout began, less the steps its route has shrunk by. A shuttle that later reaches a new best
+ * route still counts, or the next shuttle would start from nothing.
+ */
+function wasted(b: Board, map: Int16Array, seat: number, history: readonly string[]): number {
+  const layout = b.walls().join(',');
+  const routes: number[] = [];
+  // The server's history already ends with the position being decided; count that once, below.
+  const last = history.at(-1) === keyOf(b, seat) ? history.length - 2 : history.length - 1;
+  for (let i = last; i >= 0; i--) {
+    const [pawns, walls, , turn] = history[i].split('|');
+    if (walls !== layout) break;
+    if (Number(turn) === seat) routes.push(map[Number(pawns.split(',')[seat])]);
+  }
+  const first = routes.length ? routes[routes.length - 1] : map[b.pawns[seat]]; // walked back, so the oldest is last
+  return Math.max(0, routes.length - (first - map[b.pawns[seat]]));
 }
 
 /** The best choices against one rival, tied. */
