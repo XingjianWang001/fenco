@@ -1,17 +1,22 @@
 // Plays the hard computer against sparring partners on every core and prints win rates.
-//   node packages/engine/bench/arena.ts [suite=all|duel|duel:<opponent>|box|multi] [games=40] [budgetMs=0, the shipped budget] [subject=new|legacy]
+//   node packages/engine/bench/arena.ts [suite=all|duel|duel:<opponent>|box|multi|pair] [games=40] [budgetMs=0, the shipped budget] [subject=new|legacy]
 // Not part of `pnpm test`: a full run takes minutes.
+// pair: the subject (search.ts tuning plus ARENA_TUNING) against a base hard computer (shipped tuning plus
+// ARENA_BASE) from random openings, each opening played twice with the seats swapped, so neither side
+// gains from a lopsided opening; reports the score with a 95% interval over the pairs.
 import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { applyTurn, createGame, type Config, type GameState, type Turn, type Wall } from '../src/game.ts';
+import { applyTurn, createGame, legalMoves, targetsOf, wallDistance, wallError, type Config, type GameState, type Turn, type Wall } from '../src/game.ts';
 import { positionKey } from '../src/hard.ts';
 import { tuning } from '../src/search.ts';
 import { Board } from '../src/board.ts';
 import { hard, hoarder, legacy, normal, racer, schemer, spammer, type Bot } from './bots.ts';
 
-type Job = { suite: string; label: string; opponent: string; players: 2 | 3 | 4; mode: Config['mode']; seed: number; subjectSeat: number; firstSeat: number; scenario?: string };
-type Result = { label: string; seed: number; log: string; won: boolean; finished: boolean; turns: number; ms: number[]; walls: number; moves: number; leftAtLoss: number; threatened: number; defended: number; stall: number };
+type Job = { suite: string; label: string; opponent: string; players: 2 | 3 | 4; mode: Config['mode']; seed: number; subjectSeat: number; firstSeat: number; scenario?: string; opening?: number };
+type Result = { label: string; seed: number; log: string; won: boolean; finished: boolean; turns: number; ms: number[]; depths: number[]; walls: number; moves: number; leftAtLoss: number; threatened: number; defended: number; stall: number };
 const STALL = 6; // a game counts as stalled once the subject goes this many turns without a new best route
+const OPENING_PLIES = 6; // random plies before the computers take over in the pair suite
+let lastDepth = 0; // deepest finished iteration of the subject's latest search, 0 when it didn't deepen
 
 function seeded(seed: number): () => number {
   return () => {
@@ -33,6 +38,31 @@ function scenario(name: string): GameState {
   const walls = BOX.map((w) => ({ ...w, x: mirror ? 7 - w.x : w.x }));
   const base = createGame({ players: 2 });
   return { ...base, pawns: [{ x: fx(4), y: 3 }, { x: fx(3), y: 4 }], walls, wallsLeft: [5, 8], turn: name.includes('black') ? 1 : 0, turns: 14 };
+}
+
+/** `plies` random turns from `s`: mostly steps that don't lengthen the route, sometimes any legal wall. */
+function randomOpening(s: GameState, random: () => number, plies: number): GameState {
+  const pick = <T>(items: T[]) => items[Math.floor(random() * items.length)];
+  for (let i = 0; i < plies && s.winner === null; i++) {
+    const seat = s.turn;
+    let turn: Turn | null = null;
+    if (s.wallsLeft[seat] > 0 && random() < 0.2) {
+      const walls: Wall[] = [];
+      for (let x = 0; x < s.size - 1; x++) for (let y = 0; y < s.size - 1; y++) for (const o of ['h', 'v'] as const) if (!wallError(s, seat, { x, y, o })) walls.push({ x, y, o });
+      if (walls.length) turn = { type: 'wall', wall: pick(walls) };
+    }
+    if (!turn) {
+      const route = (p: { x: number; y: number }) => wallDistance(s.size, s.walls, p, targetsOf(s, seat));
+      const here = route(s.pawns[seat]!);
+      const moves = legalMoves(s, seat);
+      const calm = moves.filter((to) => route(to) <= here);
+      turn = { type: 'move', to: pick(calm.length ? calm : moves) };
+    }
+    const next = applyTurn(s, seat, turn);
+    if ('error' in next) throw new Error(`random opening made an illegal turn (${next.error})`);
+    s = next;
+  }
+  return s;
 }
 
 function jobs(spec: string, games: number): Job[] {
@@ -58,14 +88,21 @@ function jobs(spec: string, games: number): Job[] {
       }
     }
   }
+  if (suite === 'pair') {
+    for (let g = 0; g < Math.ceil(games / 2); g++) {
+      for (const subjectSeat of [0, 1]) out.push({ suite: 'pair', label: '2p pair vs base', opponent: 'base', players: 2, mode: 'opposite', seed: g + 1, subjectSeat, firstSeat: g % 2, opening: g + 1 });
+    }
+  }
   return out;
 }
 
-function play(job: Job, subject: Bot): Result {
-  const bots: Record<string, Bot> = { legacy, normal, spammer, hoarder, schemer, racer, self: subject };
+function play(job: Job, subject: Bot, base: Bot): Result {
+  const bots: Record<string, Bot> = { legacy, normal, spammer, hoarder, schemer, racer, self: subject, base };
   const random = seeded(job.seed * 7919 + job.subjectSeat);
   let s = job.scenario ? scenario(job.scenario) : createGame({ players: job.players, mode: job.mode }, job.firstSeat);
+  if (job.opening) s = randomOpening(s, seeded(job.opening * 104729), OPENING_PLIES);
   const ms: number[] = [];
+  const depths: number[] = [];
   let walls = 0;
   let moves = 0;
   // Defence bank, judged by shortest paths only: a rival wall could add 3+ steps to our route; is that threat smaller after our turn?
@@ -96,9 +133,11 @@ function play(job: Job, subject: Bot): Result {
       else stall = Math.max(stall, ++since);
     }
     const t0 = performance.now();
+    lastDepth = 0;
     const turn = (mine ? subject : bots[job.opponent])(s, seat, random, history);
     if (mine) {
       ms.push(performance.now() - t0);
+      if (lastDepth > 0) depths.push(lastDepth);
       if (turn.type === 'wall') walls++;
       else moves++;
     }
@@ -115,7 +154,7 @@ function play(job: Job, subject: Bot): Result {
     s = next;
   }
   const won = s.winner === job.subjectSeat;
-  return { label: job.label, seed: job.seed, log: log.join('\n'), won, finished: s.winner !== null, turns: s.turns, ms, walls, moves, leftAtLoss: !won && s.winner !== null ? s.wallsLeft[job.subjectSeat] : -1, threatened, defended, stall };
+  return { label: job.label, seed: job.seed, log: log.join('\n'), won, finished: s.winner !== null, turns: s.turns, ms, depths, walls, moves, leftAtLoss: !won && s.winner !== null ? s.wallsLeft[job.subjectSeat] : -1, threatened, defended, stall };
 }
 
 if (isMainThread) {
@@ -136,7 +175,7 @@ if (isMainThread) {
   const rows = new Map<string, Result[]>();
   for (const r of results) rows.set(r.label, [...(rows.get(r.label) ?? []), r]);
   console.log(`subject=${subjectArg} budget=${budgetArg}ms games=${results.length} in ${((performance.now() - started) / 1000).toFixed(0)}s`);
-  console.log('matchup'.padEnd(36), 'won'.padStart(9), 'unfin', 'turns', 'wall%', 'leftAtLoss', ' defended', `stall${STALL}+`, 'longest', '  avg ms', 'p95 ms', 'max ms');
+  console.log('matchup'.padEnd(36), 'won'.padStart(9), 'unfin', 'turns', 'wall%', 'leftAtLoss', ' defended', `stall${STALL}+`, 'longest', 'depth', '  avg ms', 'p95 ms', 'max ms');
   for (const job of list) {
     const rs = rows.get(job.label);
     if (!rs) continue;
@@ -159,15 +198,40 @@ if (isMainThread) {
       })().padStart(9),
       String(rs.filter((r) => r.stall >= STALL).length).padStart(7),
       String(Math.max(...rs.map((r) => r.stall))).padStart(7),
+      (() => {
+        const ds = rs.flatMap((r) => r.depths);
+        return ds.length ? (ds.reduce((a, b) => a + b, 0) / ds.length).toFixed(1) : '-';
+      })().padStart(5),
       (ms.reduce((a, b) => a + b, 0) / Math.max(1, ms.length)).toFixed(0).padStart(8),
       (ms[Math.floor(ms.length * 0.95)] ?? 0).toFixed(0).padStart(6),
       (ms[ms.length - 1] ?? 0).toFixed(0).padStart(6),
     );
   }
+  // Pair suite: score each opening's two games together (a win 1, an unfinished game 1/2), since one
+  // opening can favour a seat; the interval is over those pair scores.
+  const pairs = new Map<number, number>();
+  for (const r of results) if (r.label.includes('pair')) pairs.set(r.seed, (pairs.get(r.seed) ?? 0) + (r.won ? 1 : r.finished ? 0 : 0.5));
+  if (pairs.size > 1) {
+    const scores = [...pairs.values()];
+    const mean = scores.reduce((a, b) => a + b, 0) / scores.length;
+    const sd = Math.sqrt(scores.reduce((a, b) => a + (b - mean) ** 2, 0) / (scores.length - 1));
+    const half = (1.96 * sd) / Math.sqrt(scores.length);
+    const pct = (v: number) => `${(50 * Math.min(2, Math.max(0, v))).toFixed(1)}%`;
+    const count = (v: number) => scores.filter((s) => s === v).length;
+    console.log(`pairs ${scores.length}: subject won both ${count(2)}, split ${scores.length - count(2) - count(0)}, lost both ${count(0)}; score ${pct(mean)} (95% interval ${pct(mean - half)} to ${pct(mean + half)})`);
+  }
 } else {
   const { jobs: mine, budget, subject } = workerData as { jobs: Job[]; budget: number; subject: string };
-  // ARENA_TUNING='{"wall":1.0}' overrides evaluation weights (search.ts tuning) while tuning.
-  Object.assign(tuning, JSON.parse(process.env.ARENA_TUNING ?? '{}'));
-  const bot = subject === 'legacy' ? legacy : hard(budget);
-  for (const job of mine) parentPort!.postMessage(play(job, bot));
+  // ARENA_TUNING='{"wall":1.0}' overrides evaluation weights (search.ts tuning) for the subject while tuning;
+  // ARENA_BASE does the same for the pair suite's base, which otherwise keeps the shipped tuning.
+  const shipped = { ...tuning };
+  const mineTuning = { ...shipped, ...JSON.parse(process.env.ARENA_TUNING ?? '{}') };
+  const baseTuning = { ...shipped, ...JSON.parse(process.env.ARENA_BASE ?? '{}') };
+  const using = (weights: typeof tuning, bot: Bot): Bot => (s, seat, random, history) => {
+    Object.assign(tuning, weights);
+    return bot(s, seat, random, history);
+  };
+  const searched = hard(budget, undefined, (depth) => { lastDepth = depth; });
+  const bot = using(mineTuning, subject === 'legacy' ? legacy : searched);
+  for (const job of mine) parentPort!.postMessage(play(job, bot, using(baseTuning, hard(budget))));
 }

@@ -87,5 +87,5 @@ export const schemer: Bot = (s, seat, random) => {
 
 export const normal: Bot = computerTurn;
 export const legacy: Bot = legacyHardTurn;
-export const hard = (budgetMs: number, maxDepth?: number): Bot => (s, seat, random, history) =>
-  hardComputerTurn(s, seat, random, { budgetMs: budgetMs || undefined, maxDepth, history }); // budget 0: the shipped one
+export const hard = (budgetMs: number, maxDepth?: number, onDepth?: (depth: number) => void): Bot => (s, seat, random, history) =>
+  hardComputerTurn(s, seat, random, { budgetMs: budgetMs || undefined, maxDepth, history, onDepth }); // budget 0: the shipped one
