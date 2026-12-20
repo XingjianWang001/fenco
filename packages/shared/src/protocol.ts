@@ -29,6 +29,8 @@ export type ClientIntent =
   | { type: 'quickJoin'; name: string }
   | { type: 'joinRoom'; roomCode: string; name: string; playerId?: string; secret?: string }
   | { type: 'startSolo'; seats: number; options: Options }
+  /** Pass and Play: one device, a human or a computer in each seat, at least two humans. */
+  | { type: 'startLocal'; humans: boolean[]; options: Options }
   | { type: 'setOptions'; options: Options }
   | { type: 'addComputer' }
   | { type: 'removePlayer'; playerId: string }
@@ -95,6 +97,13 @@ export function parseClientIntent(raw: unknown): ClientIntent | null {
       const options = parseOptions(r.options);
       return options && isInt(r.seats, 2, MAX_SEATS) ? { type: 'startSolo', seats: r.seats, options } : null;
     }
+    case 'startLocal': {
+      const options = parseOptions(r.options);
+      const humans = r.humans;
+      const ok = Array.isArray(humans) && humans.length >= 2 && humans.length <= MAX_SEATS
+        && humans.every((h) => typeof h === 'boolean') && humans.filter(Boolean).length >= 2;
+      return options && ok ? { type: 'startLocal', humans: humans.map(Boolean), options } : null;
+    }
     case 'setOptions': {
       const options = parseOptions(r.options);
       return options ? { type: 'setOptions', options } : null;
@@ -135,6 +144,8 @@ export type LogEntry =
 export interface RoomView {
   code: string;
   solo: boolean;
+  /** Pass and Play: every human seat is played from this one device, with no clock. Absent from older servers. */
+  local?: boolean;
   hostId: string;
   players: RoomPlayer[]; // join order; also the seat order of the current game
   options: Options;

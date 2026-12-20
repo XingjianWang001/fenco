@@ -281,6 +281,11 @@ kbd {
 .roster li.offline .roster-name { color: var(--ink-3); }
 .roster li .icon-button { margin-left: auto; color: var(--ink-3); }
 .roster li.empty { background: none; border-style: dashed; border-color: var(--hairline); }
+/* Pass and Play seats: each chair's own person/computer switch sits at its right end. */
+.local-roster li { padding-right: 4px; }
+.local-roster .segmented { margin-left: auto; padding: 2px; gap: 2px; }
+.local-roster .segmented button { flex: none; min-height: 36px; padding: 4px 12px; font-size: 14px; }
+.segmented button:disabled { cursor: default; }
 .swatch.vacant { opacity: 0.3; box-shadow: 0 0 0 1px oklch(0.6 0.03 60 / 0.5); }
 button.add { flex: 1; display: flex; align-items: center; gap: 8px; margin-left: -4px; padding: 0 4px; min-height: 44px; border: none; background: none; color: var(--ink-2); }
 button.add:hover:not(:disabled) { background: none; color: var(--ink); }

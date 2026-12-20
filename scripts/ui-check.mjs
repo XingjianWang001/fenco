@@ -349,6 +349,35 @@ async function main() {
   await waitFor('.board');
   await sleep(500);
   await shot('9-three-player-center');
+
+  // Pass and Play: three seats with a computer in the middle; the device plays both people in turn
+  const promptIs = (want, label) => withTimeout((async () => { while ((await text('.prompt')) !== want) await sleep(100); })(), STEP_TIMEOUT_MS, label);
+  bot.disconnect();
+  await click('^离开$');
+  await waitFor('dialog.confirm[open]');
+  await evaluate(`[...document.querySelectorAll('dialog.confirm button')].find((b) => b.textContent === '离开').click()`);
+  await waitFor('.masthead-title');
+  await click('^本机$');
+  await waitFor('.local-roster');
+  await click('^玩家 3/4$');
+  await waitFor('.local-roster li:nth-child(3)');
+  if (!(await evaluate(`[...document.querySelectorAll('.local-roster button')].every((b) => !b.disabled)`))) throw new Error('a seat switch is locked with three people');
+  await evaluate(`document.querySelectorAll('.local-roster li')[1].querySelector('[aria-label="电脑"]').click()`);
+  await waitFor('.local-roster li:nth-child(2) [aria-label="电脑"][aria-checked="true"]');
+  // Down to two people, neither can be turned into a computer.
+  if (!(await evaluate(`[...document.querySelectorAll('.local-roster li')].filter((li) => li.querySelector('[aria-label="人"][aria-checked="true"]')).every((li) => li.querySelector('button').disabled)`))) throw new Error('the last two people can be turned into computers');
+  await sleep(1000); // the form rises in
+  await shot('10-local-setup');
+  await click('^开始$');
+  await waitFor('.board');
+  await promptIs('轮到 玩家 1', 'first person to move');
+  if (await evaluate(`!!document.querySelector('.countdown')`)) throw new Error('Pass and Play shows a clock');
+  await waitFor('.destination');
+  await tap(...(await centerOf('.destination')));
+  await promptIs('轮到 玩家 3', 'computer moves, then the second person'); // seat 2 is the computer
+  await waitFor('.destination');
+  await sleep(300);
+  await shot('11-local-board');
   const exceptions = await evaluate(`window.__errors ?? []`);
   if (exceptions.length) throw new Error(exceptions.join('\n'));
   console.log('ok', out, errors.length ? errors : '');

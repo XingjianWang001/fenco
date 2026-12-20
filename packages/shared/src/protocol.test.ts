@@ -29,4 +29,13 @@ describe('parseClientIntent', () => {
     expect(parseClientIntent({ type: 'setOptions', options: { mode: 'corner' } })).toBeNull();
     expect(parseClientIntent('createRoom')).toBeNull();
   });
+
+  it('takes a Pass and Play start with two to four seats and at least two humans', () => {
+    const intent = { type: 'startLocal', humans: [true, false, true], options: { mode: 'center' } };
+    expect(parseClientIntent(intent)).toEqual(intent);
+    expect(parseClientIntent({ ...intent, humans: [true, false] })).toBeNull();
+    expect(parseClientIntent({ ...intent, humans: [true, true, true, true, true] })).toBeNull();
+    expect(parseClientIntent({ ...intent, humans: [true, 1] })).toBeNull();
+    expect(parseClientIntent({ ...intent, humans: 'yes' })).toBeNull();
+  });
 });

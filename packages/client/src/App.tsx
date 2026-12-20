@@ -111,6 +111,7 @@ export function App() {
 
   const nameFor = async (typed: string) => (TOY ? toyNickname() : typed);
   const actions = {
+    local: (humans: boolean[], options: Options) => send({ type: 'startLocal', humans, options }),
     solo: (seats: number, options: Options) => send({ type: 'startSolo', seats, options }),
     create: async (name: string) => send({ type: 'createRoom', name: await nameFor(name) }),
     quick: async (name: string) => send({ type: 'quickJoin', name: await nameFor(name) }),
@@ -154,7 +155,7 @@ export function App() {
         )}
       </main>
       <Dialog open={confirmLeave} onClose={() => setConfirmLeave(false)} className="confirm">
-        <p>{t.leaveConfirm}</p>
+        <p>{room?.local ? t.leaveLocal : t.leaveConfirm}</p>
         <div className="control-row">
           <span className="spacer" />
           <button className="ghost" onClick={() => setConfirmLeave(false)}>{t.stay}</button>
@@ -180,7 +181,9 @@ function cue(before: RoomView | null, after: RoomView, me: string | null): void 
   if (b.turns === a.turns) return;
   if (b.walls.length > a.walls.length) playWall();
   else playMove();
-  if (b.winner === null && after.seats[b.turn]?.id === me) setTimeout(playTurn, 250);
+  const next = after.seats[b.turn];
+  // Pass and Play chimes for every human, so the next one knows to take the device.
+  if (b.winner === null && next && (after.local ? !next.isComputer : next.id === me)) setTimeout(playTurn, 250);
 }
 
 // Each rule is a picture of the board first; the line under it only says what the picture can't.
