@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { anyLegalWall, legalMoves, wallError, type GameState, type Pos, type Turn, type Wall } from '@fenco/engine';
-import type { ClientIntent, RoomView } from '@fenco/shared';
+import { isNamed, type ClientIntent, type RoomView } from '@fenco/shared';
 import { Board, SEAT_COLORS } from './Board.tsx';
 import type { Strings } from './i18n.ts';
 import { wallOwners } from './log.ts';
@@ -18,6 +18,7 @@ interface GameProps {
 /** A computer's name with its level, unless that is normal: "电脑 1 · 困难". */
 export function computerName(name: string, room: RoomView, t: Strings): string {
   const level = room.options.difficulty ?? 'normal';
+  if (isNamed(level)) return t[level]; // a named player goes by its own name
   return t.computer(name) + (level === 'normal' ? '' : ' · ' + t[level]);
 }
 

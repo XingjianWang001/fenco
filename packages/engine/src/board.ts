@@ -6,12 +6,16 @@ import { targetsOf, type GameState, type Wall } from './game.ts';
 export const FAR = 9999; // distance from a square that can't reach the goal
 const E = 0, W = 1, S = 2;
 
-// Zobrist numbers per wall key, from a fixed seed so runs repeat.
+// Zobrist numbers per wall key, from a fixed seed so runs repeat. The generator must not be linear (as
+// xorshift is): the second table would then be a function of the first, leaving the key 32 bits, and
+// colliding keys hand out another wall set's distance maps.
 const ZOBRIST: Int32Array[] = (() => {
   let seed = 0x2545f491;
-  const next = () => {
-    seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
-    return seed | 0;
+  const next = () => { // mulberry32
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+    return t ^ (t >>> 14);
   };
   const size = 2 * 10 * 10; // enough for an 11x11 board
   return [Int32Array.from({ length: size }, next), Int32Array.from({ length: size }, next)];
@@ -45,6 +49,8 @@ export class Board {
   // Both depend only on the walls (and, for a threat, the pawn's square), so transposed lines share them.
   private readonly mapCache = new Map<number, Int16Array[]>();
   private readonly threatCache = new Map<number, Int8Array>();
+  private readonly netCache = new Map<number, Map<number, number>>(); // netThreat, by walls then pawns' squares
+  private readonly doubleCache = new Map<number, Map<number, number>>(); // doubleThreat, the same way
 
   constructor(game: GameState) {
     const n = (this.n = game.size);
@@ -251,6 +257,71 @@ export class Board {
   }
 
   /**
+   * Like threat, but what one wall could gain `placer` against the seat: the steps it adds to the seat's
+   * route less the steps it adds to the placer's own (`placerMap` is the placer's distance map). A wall
+   * across both pawns' routes is worth far less to its placer than threat says.
+   */
+  netThreat(seat: number, map: Int16Array, placer: number, placerMap: Int16Array): number {
+    return this.remember(this.netCache, seat, placer, () => this.measureThreat(seat, map, placer, placerMap));
+  }
+
+  /**
+   * Like netThreat, but for two walls in a row with the seat standing still between them: a first wall
+   * across one of its shortest paths, then the best second wall. Catches the setup walls and corridors
+   * that a single wall misses, where the first wall alone adds little.
+   */
+  doubleThreat(seat: number, map: Int16Array, placer: number, placerMap: Int16Array, width = Infinity, reply = false): number {
+    return this.remember(this.doubleCache, seat, placer, () => {
+      const from = this.pawns[seat];
+      const at = this.pawns[placer];
+      if (map[from] === 0) return 0;
+      let best = 0;
+      let tried = 0;
+      for (const key of this.cutOrder(seat, map)) {
+        if (tried >= width) break;
+        if (!this.fits(key)) continue;
+        tried++;
+        this.place(key);
+        const maps = this.maps();
+        if (maps) {
+          const first = maps[seat][from] - map[from] - (maps[placer][at] - placerMap[at]);
+          let second = this.netThreat(seat, maps[seat], placer, maps[placer]);
+          if (reply) {
+            // The seat answers the first wall: it stays (a wall of its own, say) or steps down its new
+            // route, whichever leaves the second wall least.
+            for (let d = 0; d < 4; d++) {
+              const j = this.step(from, d);
+              if (j < 0 || j === at || maps[seat][j] !== maps[seat][from] - 1) continue;
+              this.pawns[seat] = j;
+              second = Math.min(second, this.netThreat(seat, maps[seat], placer, maps[placer]));
+              this.pawns[seat] = from;
+            }
+          }
+          best = Math.max(best, first + second);
+        }
+        this.lift(key);
+      }
+      return best;
+    });
+  }
+
+  /** A seat-against-placer value cached by the walls and both pawns' squares. */
+  private remember(store: Map<number, Map<number, number>>, seat: number, placer: number, measure: () => number): number {
+    const cells = this.n * this.n;
+    const wk = this.wallsKey();
+    let cache = store.get(wk);
+    if (!cache) {
+      if (store.size > 40_000) store.clear();
+      cache = new Map();
+      store.set(wk, cache);
+    }
+    const slot = ((seat * this.pawns.length + placer) * cells + this.pawns[seat]) * cells + this.pawns[placer];
+    let v = cache.get(slot);
+    if (v === undefined) cache.set(slot, (v = measure()));
+    return v;
+  }
+
+  /**
    * Counts, for each wall across a step of the seat's shortest paths, how many of those paths it cuts.
    * Leaves the counts in `through` for the `marked` keys listed in `touched`; the caller must zero them.
    */
@@ -308,10 +379,12 @@ export class Board {
     return keys.sort((a, b) => share.get(b)! - share.get(a)!);
   }
 
-  private measureThreat(seat: number, map: Int16Array): number {
+  /** The worst single wall for the seat; with `placer`, net of the steps it adds to the placer's route. */
+  private measureThreat(seat: number, map: Int16Array, placer = -1, placerMap?: Int16Array): number {
     const from = this.pawns[seat];
     const d0 = map[from];
     if (d0 === 0) return 0;
+    const at = placer >= 0 ? this.pawns[placer] : -1;
     const base = this.maps()!; // the position stands, so nobody is walled off
     const { marked, total } = this.countCuts(seat, map);
     const { through, touched } = this;
@@ -323,7 +396,11 @@ export class Board {
       if (paths < total - 0.5 || !this.fits(key)) continue;
       this.place(key);
       const d = this.route(from, map);
-      if (d < FAR && d - d0 > worst && this.everyoneThrough(base)) worst = d - d0;
+      // The placer's detour only lowers the gain, so a wall that can't beat `worst` before it is skipped.
+      if (d < FAR && d - d0 > worst) {
+        const gain = at < 0 ? d - d0 : d - d0 - (this.route(at, placerMap!) - placerMap![at]);
+        if (gain > worst && this.everyoneThrough(base)) worst = gain;
+      }
       this.lift(key);
     }
     return worst;

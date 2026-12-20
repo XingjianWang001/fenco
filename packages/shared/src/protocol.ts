@@ -1,4 +1,4 @@
-import type { GameState, Mode, Pos, Turn, Wall } from '@fenco/engine';
+import type { GameState, HardLevel, Mode, Pos, Turn, Wall } from '@fenco/engine';
 import { isValidNickname } from './nickname.ts';
 
 // The client sends this when it connects; a mismatch shows an "updating" notice (coup ADR 0019: Toy updates wait for review).
@@ -9,16 +9,20 @@ export const TURN_TIMEOUT_MS = 45_000;
 export const DISCONNECT_GRACE_MS = 60_000;
 export const MAX_SEATS = 4;
 
-export type Difficulty = 'normal' | 'hard' | 'expert';
-export const DIFFICULTIES: readonly Difficulty[] = ['normal', 'hard', 'expert'];
+/** The computer a room plays against: a level, or with two players one of the named players (docs/spec.md). */
+export type Difficulty = 'normal' | HardLevel;
+export type Named = 'alan' | 'grace' | 'ada';
+export const NAMED: readonly Named[] = ['alan', 'grace', 'ada'];
+export const isNamed = (d: Difficulty): d is Named => (NAMED as readonly Difficulty[]).includes(d);
+export const DIFFICULTIES: readonly Difficulty[] = ['normal', 'hard', 'expert', ...NAMED];
 export type Options = { mode: Mode; difficulty?: Difficulty };
 
-/** The levels a room of `players` can pick: expert only with two (docs/spec.md). */
+/** What a room of `players` can pick: expert and the named players only with two. */
 export function levelsFor(players: number): readonly Difficulty[] {
-  return players <= 2 ? DIFFICULTIES : DIFFICULTIES.filter((d) => d !== 'expert');
+  return players <= 2 ? DIFFICULTIES : ['normal', 'hard'];
 }
 
-/** The level a room of `players` plays at: an expert pick becomes hard with three or four. */
+/** What a room of `players` plays against: a two-player pick becomes hard with three or four. */
 export function levelFor(players: number, difficulty: Difficulty = 'normal'): Difficulty {
   return levelsFor(players).includes(difficulty) ? difficulty : 'hard';
 }

@@ -14,7 +14,7 @@ describe('parseClientIntent', () => {
   });
 
   it('accepts every computer level and rejects unknown values', () => {
-    for (const difficulty of ['normal', 'hard', 'expert']) {
+    for (const difficulty of ['normal', 'hard', 'expert', 'alan', 'grace', 'ada']) {
       const intent = { type: 'startSolo', seats: 2, options: { mode: 'opposite', difficulty } };
       expect(parseClientIntent(intent)).toEqual(intent);
     }

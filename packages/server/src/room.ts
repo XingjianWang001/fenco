@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { applyTurn, computerTurn, hardComputerTurn, createGame, forfeit, positionKey, thinkingMs, type GameState, type Turn } from '@fenco/engine';
+import { applyTurn, computerTurn, hardComputerTurn, createGame, forfeit, positionKey, type GameState, type HardLevel, type Turn } from '@fenco/engine';
 import {
   DEFAULT_OPTIONS, DISCONNECT_GRACE_MS, isValidNickname, levelFor, MAX_SEATS, TURN_TIMEOUT_MS,
   type ErrorCode, type LogEntry, type Options, type RoomView,
@@ -32,8 +32,8 @@ export interface RoomHooks {
   onLog?(room: Room, line: string): void;
 }
 
-/** A hard or expert computer's turn; `history` holds positionKey of every position so far this game. */
-export type Think = (game: GameState, seat: number, history: readonly string[], budgetMs: number) => Turn | Promise<Turn>;
+/** The turn of a computer that searches (any but normal); `history` holds positionKey of every position so far this game. */
+export type Think = (game: GameState, seat: number, history: readonly string[], level: HardLevel) => Turn | Promise<Turn>;
 
 export interface RoomOptions {
   computerDelayMs?: number;
@@ -152,7 +152,7 @@ export class Room {
     this.changed();
   }
 
-  /** Expert is two-player only: a third player turns an expert room hard, and it stays hard. */
+  /** Expert and the named players are two-player only: a third player turns such a room hard, and it stays hard. */
   private fitLevel(): void {
     const d = this.options.difficulty;
     if (d) this.options = { ...this.options, difficulty: levelFor(this.players.length, d) };
@@ -380,7 +380,7 @@ export class Room {
       if (this.game === game) this.apply(computerTurn(game, seat, this.config.random), timedOut);
     };
     const level = this.options.difficulty;
-    if (player?.isComputer && (level === 'hard' || level === 'expert')) {
+    if (player?.isComputer && level && level !== 'normal') {
       // Think while the delay runs; play once both are done.
       let chosen: Turn | null = null;
       let due = false;
@@ -393,8 +393,8 @@ export class Room {
           auto();
         }
       };
-      const think = this.config.think ?? ((g, s, history, budgetMs) => hardComputerTurn(g, s, this.config.random, { history, budgetMs }));
-      const thought = think(game, seat, [...this.history], thinkingMs(game.config.players, level === 'expert'));
+      const think = this.config.think ?? ((g, s, history, level) => hardComputerTurn(g, s, this.config.random, { history, level }));
+      const thought = think(game, seat, [...this.history], level);
       if (thought instanceof Promise) {
         thought.then((turn) => { chosen = turn; }, (e) => {
           console.error('hard computer failed; playing the normal strategy', e);
