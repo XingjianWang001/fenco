@@ -154,6 +154,12 @@ function handleIntent(socket: Socket, intent: ClientIntent): void {
       enter(socket, room, me);
       return;
     }
+    case 'startLocal': {
+      if (inRoom) throw new ClientError('illegalIntent');
+      const room = newRoom();
+      enter(socket, room, room.startLocal(socket.id, intent.humans, intent.options));
+      return;
+    }
     case 'joinRoom': {
       if (inRoom) throw new ClientError('illegalIntent');
       const room = /^[0-9a-f]{6}$/i.test(intent.roomCode) ? rooms.get(intent.roomCode.toUpperCase()) : undefined;

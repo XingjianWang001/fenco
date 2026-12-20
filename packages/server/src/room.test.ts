@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DISCONNECT_GRACE_MS, TURN_TIMEOUT_MS } from '@fenco/shared';
-import type { Turn } from '@fenco/engine';
+import { legalMoves, type Turn } from '@fenco/engine';
 import { Room, type RoomHooks, type RoomOptions } from './room.ts';
 
 const hooks = () => ({ onChange: vi.fn(), onEmpty: vi.fn(), onRemoved: vi.fn() });
@@ -205,6 +205,73 @@ describe('Room', () => {
     const a = full.addHuman('A', 's1');
     for (let i = 0; i < 3; i++) full.addComputer(a.id);
     expect(() => full.join('Eve', 's9')).toThrow('roomFull');
+  });
+});
+
+describe('Pass and Play', () => {
+  it('lets one device play every human seat with no clock, and computers still move', () => {
+    const room = newRoom();
+    const device = room.startLocal('s1', [true, false, true], { mode: 'opposite' });
+    const v = room.view();
+    expect(v.local).toBe(true);
+    expect(v.seats.map((s) => s.isComputer)).toEqual([false, true, false]);
+    expect(v.remainingMs).toBeNull();
+    room.playTurn(device.id, { type: 'move', to: { x: 5, y: 9 } });
+    vi.advanceTimersByTime(100); // the computer in seat 1
+    expect(room.game!.turn).toBe(2);
+    vi.advanceTimersByTime(TURN_TIMEOUT_MS * 2);
+    expect(room.game!.turn).toBe(2); // nobody plays a human's turn for them
+    room.playTurn(device.id, { type: 'move', to: legalMoves(room.game!, 2)[0] });
+    expect(room.game!.turn).toBe(0);
+  });
+
+  it('refuses a device turn while a computer is to move', () => {
+    const room = newRoom();
+    const device = room.startLocal('s1', [true, true, false], { mode: 'opposite' });
+    room.playTurn(device.id, { type: 'move', to: { x: 5, y: 9 } });
+    room.playTurn(device.id, { type: 'move', to: { x: 1, y: 5 } });
+    expect(() => room.playTurn(device.id, { type: 'pass' })).toThrow('illegalTurn');
+  });
+
+  it('needs two humans', () => {
+    expect(() => newRoom().startLocal('s1', [true, false], { mode: 'opposite' })).toThrow('illegalIntent');
+  });
+
+  it('starts a rematch with one tap and keeps each seat\'s score', () => {
+    const room = newRoom();
+    const device = room.startLocal('s1', [true, true], { mode: 'opposite' });
+    room.game = { ...room.game!, pawns: [{ x: 4, y: 1 }, { x: 0, y: 0 }] };
+    room.playTurn(device.id, { type: 'move', to: { x: 4, y: 0 } });
+    expect(room.view().players.map((p) => p.score)).toEqual([1, 0]);
+    room.rematch(device.id);
+    expect(room.view().gameNumber).toBe(2);
+    expect(room.game!.turn).toBe(1);
+  });
+
+  it('comes back after a refresh, and closes without forfeits when the device leaves or stays away', () => {
+    const h = hooks();
+    const room = newRoom(h);
+    const device = room.startLocal('s1', [true, true], { mode: 'opposite' });
+    room.disconnect(device.id, 's1');
+    expect(room.view().players.every((p) => !p.connected)).toBe(true);
+    room.join('', 's2', { id: device.id, secret: device.secret });
+    expect(room.view().players.every((p) => p.connected)).toBe(true);
+    room.disconnect(device.id, 's2');
+    vi.advanceTimersByTime(DISCONNECT_GRACE_MS);
+    expect(h.onEmpty).toHaveBeenCalledTimes(1);
+    expect(room.view().log).toEqual([]);
+
+    const h2 = hooks();
+    const other = newRoom(h2);
+    other.leave(other.startLocal('s3', [true, true, true], { mode: 'opposite' }).id);
+    expect(h2.onEmpty).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the other humans no credentials of their own', () => {
+    const room = newRoom();
+    room.startLocal('s1', [true, true], { mode: 'opposite' });
+    const second = room.players[1];
+    expect(() => room.join('', 's9', { id: second.id, secret: '' })).toThrow('roomNotFound');
   });
 });
 

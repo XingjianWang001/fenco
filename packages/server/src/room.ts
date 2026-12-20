@@ -50,6 +50,8 @@ export class Room {
   options: Options = DEFAULT_OPTIONS;
   open = false;
   solo = false;
+  /** Pass and Play: one socket plays every human seat; no clock, and the humans come and go together. */
+  local = false;
   game: GameState | null = null;
   private seats: { id: string; name: string; isComputer: boolean }[] = [];
   private gameNumber = 0;
@@ -104,11 +106,14 @@ export class Room {
 
   /** Join by Room Code: a new seat, or back into your own seat with your session credentials. */
   join(name: string, socketId: string, reconnect?: { id: string; secret: string }): { player: Player; previousSocketId?: string } {
-    const mine = reconnect && this.players.find((p) => p.id === reconnect.id && p.secret === reconnect.secret);
+    // Computers and the other humans of a Pass and Play room have no secret, so nobody can sit in as them.
+    const mine = reconnect && this.players.find((p) => p.secret !== '' && p.id === reconnect.id && p.secret === reconnect.secret);
     if (mine) {
       const previousSocketId = mine.socketId;
-      mine.socketId = socketId;
-      mine.connected = true;
+      for (const p of this.party(mine)) {
+        p.socketId = socketId;
+        p.connected = true;
+      }
       clearTimeout(this.graceTimers.get(mine.id));
       this.graceTimers.delete(mine.id);
       if (this.running && this.isTurnOf(mine.id) && this.deadline === null) this.scheduleTurn();
@@ -163,6 +168,27 @@ export class Room {
     return me;
   }
 
+  /** Pass and Play: a human or a computer in each seat, all humans on one device. Returns the first human,
+   *  whose credentials stand for the whole device; the other humans have none of their own. */
+  startLocal(socketId: string, humans: readonly boolean[], options: Options): Player {
+    if (humans.length < 2 || humans.length > MAX_SEATS || humans.filter(Boolean).length < 2) throw new ClientError('illegalIntent');
+    this.solo = true;
+    this.local = true;
+    this.options = options;
+    let computers = 0;
+    for (const [seat, human] of humans.entries()) {
+      this.players.push(human
+        ? { id: newId(), name: `P${seat + 1}`, secret: '', socketId, isComputer: false, connected: true, score: 0, wantsRematch: false }
+        : { id: newId(), name: String(++computers), secret: '', socketId: '', isComputer: true, connected: true, score: 0, wantsRematch: true });
+    }
+    const device = this.humans()[0];
+    device.secret = randomBytes(16).toString('hex');
+    this.hostId = device.id;
+    this.fitLevel();
+    this.start(device.id);
+    return device;
+  }
+
   start(byId: string): void {
     this.requireHost(byId);
     if (this.game) throw new ClientError('gameAlreadyStarted'); // a finished game restarts through rematch
@@ -187,20 +213,22 @@ export class Room {
 
   rematch(byId: string): void {
     if (!this.game || this.running) throw new ClientError('illegalIntent');
-    this.find(byId).wantsRematch = true;
+    for (const p of this.party(this.find(byId))) p.wantsRematch = true; // one tap on a shared device is everyone's
     if (this.players.length >= 2 && this.humans().every((p) => p.wantsRematch || !p.connected)) this.begin();
     else this.changed();
   }
 
   playTurn(byId: string, turn: Turn): void {
     if (!this.running) throw new ClientError('illegalIntent');
-    if (!this.isTurnOf(byId)) throw new ClientError('illegalTurn');
+    const by = this.players.find((p) => p.id === byId);
+    if (!by || !this.party(by).some((p) => this.isTurnOf(p.id))) throw new ClientError('illegalTurn');
     this.apply(turn);
   }
 
   leave(byId: string): void {
     const p = this.players.find((q) => q.id === byId);
     if (!p) return;
+    if (this.local) return this.close(); // the device leaving is every human leaving: nobody is left to finish the game
     this.drop(p);
     if (this.players.length) this.changed();
   }
@@ -208,7 +236,7 @@ export class Room {
   disconnect(playerId: string, socketId: string): void {
     const p = this.players.find((q) => q.id === playerId);
     if (!p || p.socketId !== socketId) return; // an older tab of a player who already came back
-    p.connected = false;
+    for (const q of this.party(p)) q.connected = false;
     if (this.running && this.isTurnOf(p.id) && this.deadline !== null) {
       this.pausedMs = Math.max(0, this.deadline - Date.now());
       this.deadline = null;
@@ -216,6 +244,7 @@ export class Room {
     }
     this.graceTimers.set(p.id, setTimeout(() => {
       this.graceTimers.delete(p.id);
+      if (this.local) return this.close();
       this.drop(p);
       this.hooks.onRemoved?.(this, p);
       if (this.players.length) this.changed();
@@ -223,10 +252,23 @@ export class Room {
     this.changed();
   }
 
+  /** The humans one connection plays for: everyone in Pass and Play, else just that player. */
+  private party(p: Player): Player[] {
+    return this.local && !p.isComputer ? this.humans() : [p];
+  }
+
+  /** Ends a Pass and Play room outright, with no forfeits to record. */
+  private close(): void {
+    this.dispose();
+    this.players.length = 0;
+    this.hooks.onEmpty(this);
+  }
+
   view(): RoomView {
     return {
       code: this.code,
       solo: this.solo,
+      local: this.local,
       hostId: this.hostId,
       players: this.players.map(({ id, name, isComputer, connected, score, wantsRematch }) => ({ id, name, isComputer, connected, score, wantsRematch })),
       options: this.options,
@@ -364,7 +406,7 @@ export class Room {
       this.turnTimer = setTimeout(() => { due = true; play(); }, delay);
     } else if (!player || player.isComputer) {
       this.turnTimer = setTimeout(() => auto(), delay);
-    } else if (player.connected) {
+    } else if (player.connected && !this.local) { // Pass and Play has no clock: the device is being handed round
       const ms = this.pausedMs ?? TURN_TIMEOUT_MS;
       this.pausedMs = null;
       this.deadline = Date.now() + ms;
