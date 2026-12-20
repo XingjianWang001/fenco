@@ -90,9 +90,9 @@ describe('Room', () => {
     expect(room.game!.pawns[1]).toEqual({ x: 4, y: 1 });
   });
 
-  it('gives an expert computer four times the hard thinking time', () => {
-    const budgets: Record<string, unknown> = {};
-    for (const difficulty of ['hard', 'expert'] as const) {
+  it('tells the search which computer is playing', () => {
+    const flags: Record<string, unknown> = {};
+    for (const difficulty of ['hard', 'expert', 'alan'] as const) {
       const think = vi.fn(() => new Promise<Turn>(() => {}));
       const room = newRoom(hooks(), { think });
       const host = room.addHuman('Ann', 's1');
@@ -101,15 +101,17 @@ describe('Room', () => {
       room.start(host.id);
       room.playTurn(host.id, { type: 'move', to: { x: 4, y: 7 } });
       expect(think).toHaveBeenCalledTimes(1);
-      budgets[difficulty] = (think.mock.calls[0] as unknown[])[3];
+      flags[difficulty] = (think.mock.calls[0] as unknown[])[3];
     }
-    expect(budgets).toEqual({ hard: 650, expert: 2600 });
+    expect(flags).toEqual({ hard: 'hard', expert: 'expert', alan: 'alan' });
   });
 
-  it('plays an expert pick as hard once a room has three players, and keeps it hard', () => {
-    const solo = newRoom();
-    solo.startSolo('s1', 3, { mode: 'opposite', difficulty: 'expert' });
-    expect(solo.options.difficulty).toBe('hard');
+  it('plays a two-player pick as hard once a room has three players, and keeps it hard', () => {
+    for (const difficulty of ['expert', 'grace'] as const) {
+      const solo = newRoom();
+      solo.startSolo('s1', 3, { mode: 'opposite', difficulty });
+      expect(solo.options.difficulty).toBe('hard');
+    }
 
     const room = newRoom();
     const host = room.addHuman('Ann', 's1');

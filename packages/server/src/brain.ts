@@ -1,9 +1,9 @@
 import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
-import type { GameState, Turn } from '@fenco/engine';
+import type { GameState, HardLevel, Turn } from '@fenco/engine';
 import type { Think } from './room.ts';
 
-type Job = { game: GameState; seat: number; history: readonly string[]; budgetMs: number; resolve: (turn: Turn) => void; reject: (e: unknown) => void };
+type Job = { game: GameState; seat: number; history: readonly string[]; level: HardLevel; resolve: (turn: Turn) => void; reject: (e: unknown) => void };
 
 /**
  * Runs hard-computer searches on worker threads, so a long think never stalls the other rooms.
@@ -19,9 +19,9 @@ export class Brains {
     for (let i = 0; i < size; i++) this.spawn();
   }
 
-  readonly think: Think = (game, seat, history, budgetMs) => new Promise<Turn>((resolve, reject) => {
+  readonly think: Think = (game, seat, history, level) => new Promise<Turn>((resolve, reject) => {
     if (this.closed) return reject(new Error('brains closed'));
-    this.queue.push({ game, seat, history, budgetMs, resolve, reject });
+    this.queue.push({ game, seat, history, level, resolve, reject });
     this.next();
   });
 
@@ -54,7 +54,7 @@ export class Brains {
       const worker = this.idle.pop()!;
       const job = this.queue.shift()!;
       this.busy.set(worker, job);
-      worker.postMessage({ game: job.game, seat: job.seat, history: job.history, budgetMs: job.budgetMs });
+      worker.postMessage({ game: job.game, seat: job.seat, history: job.history, level: job.level });
     }
   }
 }

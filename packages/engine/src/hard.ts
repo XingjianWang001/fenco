@@ -2,7 +2,7 @@ import { Board } from './board.ts';
 import { computerTurn } from './computer.ts';
 import { solveRace } from './endgame.ts';
 import { legalMoves, mustPass, wallError, type GameState, type Turn } from './game.ts';
-import { clock, contenders, Duel, rivalsOf, Timeout, WIN, type Move } from './search.ts';
+import { clock, contenders, Duel, rivalsOf, Timeout, tuning, WIN, type Move, type Tuning } from './search.ts';
 import { Table, type Option } from './table.ts';
 
 // Hard difficulty (docs/spec.md). With two pawns in play: alpha-beta search under a time budget
@@ -10,6 +10,10 @@ import { Table, type Option } from './table.ts';
 // four: simulated rounds in which every rival plays for itself (table.ts).
 
 export type HardOptions = {
+  /** Who is thinking; plain hard when left out. Anything else is for two players (see STYLES). */
+  level?: HardLevel;
+  /** Evaluation weights to try on top of the level's (search.ts tuning), for this turn only: for the bench. */
+  tuning?: Partial<Tuning>;
   budgetMs?: number;
   maxDepth?: number;
   /** positionKey of every position so far this game; choices that repeat one are marked down. */
@@ -20,6 +24,29 @@ export type HardOptions = {
 
 const REPEAT = 0.75; // per earlier visit of the position a choice leads to
 
+/** The hard computer's players: plain hard, and for two players expert and three named players. */
+export type HardLevel = 'hard' | 'expert' | 'alan' | 'grace' | 'ada';
+
+/**
+ * The named players: expert's thinking time, each with evaluation weights of its own (search.ts tuning), so
+ * they play differently rather than better. Scores are against expert in 200 paired games at 2.6 s a turn,
+ * with the walls each side still held at turn 32:
+ * - Grace keeps walls in hand (decay 1.1): 49.0% (95% interval 41.6-56.4%), 5.3 walls to expert's 2.6. From the
+ *   early positions of three games a person won by keeping walls until the computer had none (96 games a
+ *   pairing), she beat expert 69% attacking, where expert against itself scored 52%; defending against a
+ *   wall-keeping trap-setter she held 42%, where expert held 26%.
+ * - Alan counts on his own best two walls in a row, as if the rival stood still between them, with every wall
+ *   in hand worth the same: 53.0% (46.3-59.7%), 2.4 walls to expert's 3.7. With Grace's decay he played like
+ *   her (48.0%, 5.3 walls), so he has his own.
+ * - Ada spends walls early (decay 0.9): 32.0% (25.8-38.2%), 1.6 walls to expert's 5.2.
+ * Counting the rival's pairs against us held no better against the trap-setter than expert did (26-30%).
+ */
+export const STYLES: Partial<Record<HardLevel, Partial<Tuning>>> = {
+  alan: { decay: 1, net: 1, pairAttack: 1, pairReply: 0 },
+  grace: { decay: 1.1 },
+  ada: { decay: 0.9 },
+};
+
 /**
  * Thinking time per turn. Expert, two players only, is the same search given four times as long: it
  * scored 63% (95% interval 57-69%) against hard in 200 paired games; twice as long scored only 56%
@@ -27,9 +54,9 @@ const REPEAT = 0.75; // per earlier visit of the position a choice leads to
  * computer given four times as long among plain ones scored 30.8% in 120 games of three (fair share
  * 33.3%) and 31.7% in 120 of four (25%), neither interval clear of its share, so expert stops at two.
  */
-export function thinkingMs(players: number, expert = false): number {
+export function thinkingMs(players: number, level: HardLevel = 'hard'): number {
   if (players !== 2) return 750;
-  return expert ? 2600 : 650;
+  return level === 'hard' ? 650 : 2600;
 }
 
 /** Identifies a whole position: pawns, walls, walls in hand, and whose turn it is. */
@@ -43,9 +70,21 @@ function keyOf(b: Board, turn: number): string {
 
 /** The hard computer's whole turn for `seat`. Always legal. */
 export function hardComputerTurn(game: GameState, seat: number, random: () => number = Math.random, options: HardOptions = {}): Turn {
+  const style = game.config.players === 2 ? STYLES[options.level ?? 'hard'] : undefined;
+  if (!style && !options.tuning) return think(game, seat, random, options);
+  const shipped = { ...tuning };
+  Object.assign(tuning, style, options.tuning);
+  try {
+    return think(game, seat, random, options);
+  } finally {
+    Object.assign(tuning, shipped);
+  }
+}
+
+function think(game: GameState, seat: number, random: () => number, options: HardOptions): Turn {
   if (mustPass(game, seat)) return { type: 'pass' };
   const start = clock();
-  const deadline = start + (options.budgetMs ?? thinkingMs(game.config.players));
+  const deadline = start + (options.budgetMs ?? thinkingMs(game.config.players, options.level));
   const b = new Board(game);
   const maps = b.maps()!;
   const turnOf = (m: Move): Turn =>

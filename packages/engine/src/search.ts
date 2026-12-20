@@ -19,13 +19,25 @@ export const TEMPO = 0.5; // moving next is worth half a step in a race
  * a flat 0.8 in 400, 800 and 800 paired games (each 95% interval above 50%), and 16/80 to 12/80 against Blocade's
  * Euler and Turing (not significant). 1.1 hoarded walls it never used (54.5%, 49.5-59.5%); 0.9, spending walls
  * sooner, lost badly (36.8%).
+ * At 2.6 s a turn against the same search: threats net of their placer's own detour (`net`) scored 53.0% in 400
+ * paired games (48.7-57.3%). Counting the rival's best two walls in a row against us (`pairDefend` 0.5) scored
+ * 41.3% (36.7-45.8%) with us standing still between them and 37.0% of 200 with a reply; counting our own pairs
+ * too (`pairAttack`), 44.5% and 50.0% of 200. All four kept walls back and fell behind in the race. None is in
+ * hard or expert; the named players use some (hard.ts STYLES), where playing differently is the point.
  */
 export const tuning = {
   wall: 0.8, // the last wall in hand, in steps
   later: 0.5, // a wall threat the other side must answer first counts this much
   threats: 1, // weight of both sides' best wall threat
   decay: 1.05, // each further wall in hand is worth this many times the one before it
+  // The rest are off in the plain hard computer; its styles (hard.ts) turn them on. Two pawns only.
+  net: 0, // 1: a wall threat counts net of the detour the same wall forces on its placer (Board.netThreat)
+  pairDefend: 0, // weight of the rival's best two walls in a row against us (Board.doubleThreat)
+  pairAttack: 0, // weight of our best two walls in a row against the rival
+  pairWidth: 6, // first walls tried for a pair, those cutting the most shortest paths: more costs search depth
+  pairReply: 1, // 1: the target answers the first wall of a pair, staying or stepping on
 };
+export type Tuning = typeof tuning;
 
 /**
  * What `k` walls in hand are worth, in steps: `wall` for the last one, times `decay` for each one beyond it.
@@ -79,7 +91,8 @@ export function canWin(b: Board, maps: Int16Array[], seat: number): boolean {
 
 /**
  * Higher is better for `me`: the race against its closest rival, walls in hand, tempo, and with `threats`
- * the best wall each side could still cash in (counted in full for the side to move).
+ * the best wall each side could still cash in (counted in full for the side to move). The tuning's `net`
+ * and `pair` weights, for two pawns, refine those threats.
  */
 export function staticValue(b: Board, maps: Int16Array[], me: number, rivals: number[], meNext: boolean, threats: boolean, atLeast = Infinity): number {
   const mine = maps[me][b.pawns[me]];
@@ -101,11 +114,20 @@ export function staticValue(b: Board, maps: Int16Array[], me: number, rivals: nu
     const k = Math.max(1, b.left[seat]);
     return 1 + worth(k, duel) - worth(k - 1, duel);
   };
-  const exposed = rivals.some((r) => b.left[r] > 0) ? Math.max(0, b.threat(me, maps[me]) - cash(leader)) : 0;
+  const net = duel && tuning.net > 0;
+  const threat = (seat: number, placer: number) => (net ? b.netThreat(seat, maps[seat], placer, maps[placer]) : b.threat(seat, maps[seat]));
+  let exposed = rivals.some((r) => b.left[r] > 0) ? Math.max(0, threat(me, leader) - cash(leader)) : 0;
+  // Two walls in a row cost their placer two turns and two walls.
+  const pair = (seat: number, placer: number) => {
+    const k = b.left[placer];
+    return b.doubleThreat(seat, maps[seat], placer, maps[placer], tuning.pairWidth, tuning.pairReply > 0) - 2 - worth(k, duel) + worth(k - 2, duel);
+  };
+  if (duel && tuning.pairDefend > 0 && b.left[leader] >= 2) exposed = Math.max(exposed, tuning.pairDefend * pair(me, leader));
   // Our threat only adds: when the value is at least `atLeast` without it, that bound will do.
   const low = value - tuning.threats * (meNext ? later * exposed : exposed);
   if (low >= atLeast) return low;
-  const attack = b.left[me] > 0 ? Math.max(0, b.threat(leader, maps[leader]) - cash(me)) : 0;
+  let attack = b.left[me] > 0 ? Math.max(0, threat(leader, me) - cash(me)) : 0;
+  if (duel && tuning.pairAttack > 0 && b.left[me] >= 2) attack = Math.max(attack, tuning.pairAttack * pair(leader, me));
   return value + tuning.threats * (meNext ? attack - later * exposed : later * attack - exposed);
 }
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { DEFAULT_OPTIONS, DIFFICULTIES, isValidNickname, levelFor, levelsFor, MAX_SEATS, type Options } from '@fenco/shared';
+import { DEFAULT_OPTIONS, DIFFICULTIES, isNamed, isValidNickname, levelFor, levelsFor, MAX_SEATS, type Options } from '@fenco/shared';
 import { SEAT_COLORS } from './Board.tsx';
 import { TOY } from './edition.ts';
 import type { Strings } from './i18n.ts';
@@ -23,9 +23,9 @@ const LOCAL_KEY = 'fenco_local';
 const NAME_KEY = 'fenco_name';
 
 // The choices are drawn, so the switch needs no heading; the label and each option's name stay for screen readers.
-export function Segmented<T extends string | number>({ label, value, options, onChange, disabled }: { label: string; value: T; options: { value: T; label: string; picture: React.ReactNode }[]; onChange: (v: T) => void; disabled?: boolean }) {
+export function Segmented<T extends string | number>({ label, value, options, onChange, disabled, rows = false }: { label: string; value: T; options: { value: T; label: string; picture: React.ReactNode }[]; onChange: (v: T) => void; disabled?: boolean; rows?: boolean }) {
   return (
-    <div className="segmented" role="radiogroup" aria-label={label}>
+    <div className={rows ? 'segmented rows' : 'segmented'} role="radiogroup" aria-label={label}>
       {options.map((o) => (
         <button key={String(o.value)} type="button" role="radio" aria-checked={value === o.value} aria-label={o.label} title={o.label} className={value === o.value ? 'on' : ''} disabled={disabled} onClick={() => onChange(o.value)}>
           {o.picture}
@@ -35,11 +35,22 @@ export function Segmented<T extends string | number>({ label, value, options, on
   );
 }
 
-/** Expert shows only for two players; with more, an expert pick shows (and plays) as hard. */
+/**
+ * Expert and the named players show only for two players, as a second row with a line on how the picked one
+ * plays; with more players, such a pick shows (and plays) as hard.
+ */
 export function Difficulty({ t, players, options, onChange }: { t: Strings; players: number; options: Options; onChange: (options: Options) => void }) {
-  return <Segmented label={t.difficulty} value={levelFor(players, options.difficulty)}
-    options={levelsFor(players).map((value) => ({ value, label: t[value], picture: t[value] }))}
-    onChange={(difficulty) => onChange({ ...options, difficulty })} />;
+  const value = levelFor(players, options.difficulty);
+  const levels = levelsFor(players);
+  const named = levels.some(isNamed);
+  return (
+    <div className="difficulty">
+      <Segmented label={t.difficulty} value={value} rows={named}
+        options={levels.map((level) => ({ value: level, label: t[level], picture: t[level] }))}
+        onChange={(difficulty) => onChange({ ...options, difficulty })} />
+      {named && <p className="muted style-note">{isNamed(value) ? t.styles[value] : ' '}</p>}
+    </div>
+  );
 }
 
 export function goalOptions(t: Strings) {

@@ -3,7 +3,8 @@ import { Board } from './board.ts';
 import { computerTurn } from './computer.ts';
 import { solveRace } from './endgame.ts';
 import { applyTurn, createGame, legalMoves, targetsOf, wallDistance, wallError, type Config, type GameState, type Turn, type Wall } from './game.ts';
-import { hardComputerTurn, positionKey } from './hard.ts';
+import { hardComputerTurn, positionKey, STYLES, thinkingMs } from './hard.ts';
+import { tuning } from './search.ts';
 
 function seeded(seed: number): () => number {
   return () => {
@@ -64,6 +65,81 @@ describe('search board', () => {
           }
         }
         expect(b.threat(seat, maps[seat])).toBe(worst);
+      }
+    }
+  });
+});
+
+describe('net wall threat', () => {
+  it('measures the best wall net of the placer\'s detour like trying every wall', () => {
+    for (const s of positions({ players: 2 }, 5)) {
+      const b = new Board(s);
+      const maps = b.maps()!;
+      const open = { ...s, wallsLeft: [10, 10] };
+      for (const [seat, placer] of [[0, 1], [1, 0]]) {
+        let best = 0;
+        for (let x = 0; x < s.size - 1; x++) {
+          for (let y = 0; y < s.size - 1; y++) {
+            for (const o of ['h', 'v'] as const) {
+              const wall = { x, y, o };
+              if (wallError(open, placer, wall)) continue;
+              const after = { ...s, walls: [...s.walls, wall] };
+              best = Math.max(best, dist(after, seat) - dist(s, seat) - (dist(after, placer) - dist(s, placer)));
+            }
+          }
+        }
+        expect(b.netThreat(seat, maps[seat], placer, maps[placer])).toBe(best);
+        expect(b.netThreat(seat, maps[seat], placer, maps[placer])).toBeLessThanOrEqual(b.threat(seat, maps[seat]));
+      }
+    }
+  });
+
+  it('measures two walls in a row at least as one, and no more than any first wall then the best second', () => {
+    let more = 0;
+    for (const s of positions({ players: 2 }, 5).filter((_, i) => i % 2 === 0)) {
+      const b = new Board(s);
+      const maps = b.maps()!;
+      for (const [seat, placer] of [[0, 1], [1, 0]]) {
+        const from = b.pawns[seat], at = b.pawns[placer];
+        let best = 0;
+        for (let key = 0; key < 2 * b.m * b.m; key++) {
+          if (!b.fits(key)) continue;
+          b.place(key);
+          const after = b.maps();
+          if (after) {
+            const first = after[seat][from] - maps[seat][from] - (after[placer][at] - maps[placer][at]);
+            best = Math.max(best, first + b.netThreat(seat, after[seat], placer, after[placer]));
+          }
+          b.lift(key);
+        }
+        const one = b.netThreat(seat, maps[seat], placer, maps[placer]);
+        const two = b.doubleThreat(seat, maps[seat], placer, maps[placer]);
+        expect(two).toBeGreaterThanOrEqual(one);
+        expect(two).toBeLessThanOrEqual(best);
+        if (two > one) more++;
+        // A fresh board, as a pair is cached by its position: a reply between the walls can only help the seat.
+        const fresh = new Board(s);
+        expect(fresh.doubleThreat(seat, maps[seat], placer, maps[placer], Infinity, true)).toBeLessThanOrEqual(two);
+      }
+    }
+    expect(more).toBeGreaterThan(0);
+  });
+});
+
+describe('named players', () => {
+  it('think as long as expert, each with weights the plain search knows', () => {
+    expect([thinkingMs(2), thinkingMs(2, 'expert'), thinkingMs(2, 'alan'), thinkingMs(3, 'alan')]).toEqual([650, 2600, 2600, 750]);
+    for (const style of Object.values(STYLES)) for (const weight of Object.keys(style)) expect(tuning).toHaveProperty(weight);
+    expect(Object.keys(STYLES).sort()).toEqual(['ada', 'alan', 'grace']);
+  });
+
+  it('play a legal turn and leave the plain weights as they were', () => {
+    const shipped = { ...tuning };
+    for (const level of ['alan', 'grace', 'ada'] as const) {
+      for (const s of positions({ players: 2 }, 11).filter((_, i) => i % 9 === 4)) {
+        const next = applyTurn(s, s.turn, hardComputerTurn(s, s.turn, seeded(3), { level, budgetMs: 30 }));
+        expect('error' in next).toBe(false);
+        expect(tuning).toEqual(shipped);
       }
     }
   });
