@@ -352,9 +352,11 @@ button.add:hover:not(:disabled) { background: none; color: var(--ink); }
 .my-target { fill: none; stroke: var(--brass-lo); stroke-width: 0.05; stroke-dasharray: 0.12 0.08; }
 .goal-center rect { fill: var(--maple-hi); stroke: var(--brass-lo); stroke-width: 0.05; }
 .goal-center path { fill: var(--brass-lo); }
-.destination { fill: oklch(0.36 0.06 52 / 0.55); cursor: pointer; animation: pop 200ms var(--ease-out) both; }
+/* The pop scales the dot from its centre rather than animating `r`: the Bilibili app's Android WebView once left a
+   destination painted as two board-sized circles after an `r` animation, until a tap repainted it. */
+.destination { fill: oklch(0.36 0.06 52 / 0.55); cursor: pointer; transform-box: fill-box; transform-origin: center; animation: pop 200ms var(--ease-out) both; }
 .destination:focus-visible { outline: none; stroke: var(--focus); stroke-width: 0.06; }
-@keyframes pop { from { r: 0; } }
+@keyframes pop { from { transform: scale(0); } }
 /* A wall is brass until someone owns it; a placed wall is made of its seat's colour, rimmed in a darker shade of it
    (Ebony, darker than the groove it sits in, takes a maple rim instead). */
 .wall { --wall: var(--brass); --wall-rim: var(--brass-lo); fill: var(--wall); stroke: var(--wall-rim); stroke-width: 0.03; }
