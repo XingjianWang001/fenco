@@ -6,12 +6,16 @@ import { targetsOf, type GameState, type Wall } from './game.ts';
 export const FAR = 9999; // distance from a square that can't reach the goal
 const E = 0, W = 1, S = 2;
 
-// Zobrist numbers per wall key, from a fixed seed so runs repeat.
+// Zobrist numbers per wall key, from a fixed seed so runs repeat. The generator must not be linear (as
+// xorshift is): the second table would then be a function of the first, leaving the key 32 bits, and
+// colliding keys hand out another wall set's distance maps.
 const ZOBRIST: Int32Array[] = (() => {
   let seed = 0x2545f491;
-  const next = () => {
-    seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
-    return seed | 0;
+  const next = () => { // mulberry32
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+    return t ^ (t >>> 14);
   };
   const size = 2 * 10 * 10; // enough for an 11x11 board
   return [Int32Array.from({ length: size }, next), Int32Array.from({ length: size }, next)];
