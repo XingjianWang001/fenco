@@ -24,20 +24,34 @@ export function computerName(name: string, room: RoomView, t: Strings): string {
 export function seatName(room: RoomView, seat: number, me: string, t: Strings): string {
   const s = room.seats[seat];
   if (!s) return '';
-  if (s.id === me) return t.you;
-  return s.isComputer ? computerName(s.name, room, t) : s.name;
+  if (s.isComputer) return computerName(s.name, room, t);
+  if (room.local) return t.localPlayer(seat + 1); // numbered by seat, so the number and the colour go together
+  return s.id === me ? t.you : s.name;
+}
+
+/** `view`: the seat the board is seen from (-1: none). `acting`: the seat this device plays right now, if any.
+ *  Online both are your own seat. In Pass and Play the board stays put, seen from the first human seat,
+ *  and the device plays whichever human is to move. */
+export function viewpoint(room: RoomView, me: string): { view: number; acting: number | null } {
+  if (room.local) {
+    const game = room.game;
+    const human = game !== null && game.winner === null && room.seats[game.turn]?.isComputer === false;
+    return { view: room.seats.findIndex((s) => !s.isComputer), acting: human ? game.turn : null };
+  }
+  const mine = room.seats.findIndex((s) => s.id === me);
+  return { view: mine, acting: mine >= 0 ? mine : null };
 }
 
 export function Game({ room, me, t, deadline, send }: GameProps) {
   const game = room.game!;
-  const mySeat = room.seats.findIndex((s) => s.id === me);
-  const turns = mySeat >= 0 ? game.sides[mySeat] : 0;
-  const myTurn = mySeat === game.turn && game.winner === null;
+  const { view, acting } = viewpoint(room, me);
+  const turns = view >= 0 ? game.sides[view] : 0;
+  const myTurn = acting === game.turn && game.winner === null;
   return (
     <div className="game">
       <Seats room={room} me={me} t={t} deadline={deadline} />
       {/* Keyed by the turn so a half-made move never survives into the next turn. */}
-      <Table key={`${room.gameNumber}:${game.turns}`} room={room} game={game} me={me} mySeat={mySeat >= 0 ? mySeat : null} turns={turns} myTurn={myTurn} t={t} send={send} />
+      <Table key={`${room.gameNumber}:${game.turns}`} room={room} game={game} me={me} mySeat={acting} turns={turns} myTurn={myTurn} t={t} send={send} />
     </div>
   );
 }
@@ -51,7 +65,7 @@ function Seats({ room, me, t, deadline }: { room: RoomView; me: string; t: Strin
         const out = game.out[seat];
         const toMove = game.turn === seat && game.winner === null;
         return (
-          <li key={s.id} className={`seat${toMove ? ' to-move' : ''}${out ? ' out' : ''}${game.winner === seat ? ' winner' : ''}${s.id === me ? ' self' : ''}`}>
+          <li key={s.id} className={`seat${toMove ? ' to-move' : ''}${out ? ' out' : ''}${game.winner === seat ? ' winner' : ''}${s.id === me && !room.local ? ' self' : ''}`}>
             <span className={`swatch seat-${SEAT_COLORS[seat]}`} aria-hidden="true" />
             <span className="seat-name">{seatName(room, seat, me, t)}</span>
             {player && !player.connected && <span className="seat-status">{t.offline}</span>}
@@ -279,7 +293,7 @@ function Table({ room, game, me, mySeat, turns, myTurn, t, send }: TableProps) {
 
   const winner = game.winner;
   let prompt: string;
-  if (winner !== null) prompt = winner === mySeat ? t.youWin : t.wins(seatName(room, winner, me, t));
+  if (winner !== null) prompt = winner === mySeat && !room.local ? t.youWin : t.wins(seatName(room, winner, me, t));
   else if (!myTurn) prompt = (room.seats[game.turn]?.isComputer ? t.thinkingFor : t.waitingFor)(seatName(room, game.turn, me, t));
   else if (passOnly) prompt = t.passing;
   else if (sent) prompt = t.sending;
@@ -288,7 +302,7 @@ function Table({ room, game, me, mySeat, turns, myTurn, t, send }: TableProps) {
   else if (wall && !wallLegal) prompt = t.illegalWall;
   else if (held === 'on') prompt = heldByTouch ? t.holdTouch : t.holdMouse;
   else if (!canMove) prompt = t.noStep;
-  else prompt = t.yourTurn;
+  else prompt = room.local ? t.turnOf(seatName(room, seat, me, t)) : t.yourTurn; // one device: say whose hands it is in
 
   const meInRoom = room.players.find((p) => p.id === me);
   return (

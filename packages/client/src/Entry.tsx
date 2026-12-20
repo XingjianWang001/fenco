@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { DEFAULT_OPTIONS, DIFFICULTIES, isValidNickname, levelFor, levelsFor, type Options } from '@fenco/shared';
+import { DEFAULT_OPTIONS, DIFFICULTIES, isValidNickname, levelFor, levelsFor, MAX_SEATS, type Options } from '@fenco/shared';
+import { SEAT_COLORS } from './Board.tsx';
 import { TOY } from './edition.ts';
 import type { Strings } from './i18n.ts';
 import { GoalPicture, PawnRow } from './Pictures.tsx';
@@ -9,6 +10,7 @@ interface EntryProps {
   t: Strings;
   linkCode: string | null;
   actions: {
+    local: (humans: boolean[], options: Options) => void;
     solo: (seats: number, options: Options) => void;
     create: (name: string) => void;
     quick: (name: string) => void;
@@ -17,14 +19,15 @@ interface EntryProps {
 }
 
 const SOLO_KEY = 'fenco_solo';
+const LOCAL_KEY = 'fenco_local';
 const NAME_KEY = 'fenco_name';
 
 // The choices are drawn, so the switch needs no heading; the label and each option's name stay for screen readers.
-export function Segmented<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: string; picture: React.ReactNode }[]; onChange: (v: T) => void }) {
+export function Segmented<T extends string | number>({ label, value, options, onChange, disabled }: { label: string; value: T; options: { value: T; label: string; picture: React.ReactNode }[]; onChange: (v: T) => void; disabled?: boolean }) {
   return (
     <div className="segmented" role="radiogroup" aria-label={label}>
       {options.map((o) => (
-        <button key={String(o.value)} type="button" role="radio" aria-checked={value === o.value} aria-label={o.label} title={o.label} className={value === o.value ? 'on' : ''} onClick={() => onChange(o.value)}>
+        <button key={String(o.value)} type="button" role="radio" aria-checked={value === o.value} aria-label={o.label} title={o.label} className={value === o.value ? 'on' : ''} disabled={disabled} onClick={() => onChange(o.value)}>
           {o.picture}
         </button>
       ))}
@@ -49,11 +52,34 @@ export function cleanCode(raw: string): string {
   return (fromLink ?? raw.replace(/[^0-9a-f]/gi, '')).slice(0, 6).toUpperCase();
 }
 
+/** A remembered choice of options, or the defaults when there is none or it no longer makes sense. */
+function savedOptions(saved: Partial<Options> | undefined): Options {
+  return { mode: saved?.mode === 'center' ? 'center' : DEFAULT_OPTIONS.mode, difficulty: DIFFICULTIES.find((d) => d === saved?.difficulty) ?? 'normal' };
+}
+
+/** Pass and Play seats: two to four, at least two of them people. */
+function savedHumans(saved: unknown): boolean[] {
+  const ok = Array.isArray(saved) && saved.length >= 2 && saved.length <= MAX_SEATS && saved.every((h) => typeof h === 'boolean') && saved.filter(Boolean).length >= 2;
+  return ok ? saved : [true, true];
+}
+
+/** New seats are people; taking seats away turns the first ones into people until two are. */
+export function resizeSeats(humans: readonly boolean[], n: number): boolean[] {
+  const next = Array.from({ length: n }, (_, i) => humans[i] ?? true);
+  for (let i = 0; next.filter(Boolean).length < 2; i++) next[i] = true;
+  return next;
+}
+
 export function Entry({ t, linkCode, actions }: EntryProps) {
-  const [view, setView] = useState<'menu' | 'solo' | 'multi'>(linkCode ? 'multi' : 'menu');
+  // Only one of the three forms is open at a time; each Back returns to the menu.
+  const [view, setView] = useState<'menu' | 'local' | 'solo' | 'multi'>(linkCode ? 'multi' : 'menu');
   const saved = stored<{ seats: number; options: Options }>(SOLO_KEY);
   const [seats, setSeats] = useState(saved?.seats ?? 2);
-  const [options, setOptions] = useState<Options>({ mode: saved?.options?.mode ?? DEFAULT_OPTIONS.mode, difficulty: DIFFICULTIES.find((d) => d === saved?.options?.difficulty) ?? 'normal' });
+  const [options, setOptions] = useState<Options>(savedOptions(saved?.options));
+  const savedLocal = stored<{ humans: boolean[]; options: Options }>(LOCAL_KEY);
+  const [humans, setHumans] = useState<boolean[]>(savedHumans(savedLocal?.humans));
+  const [localOptions, setLocalOptions] = useState<Options>(savedOptions(savedLocal?.options));
+  const people = humans.filter(Boolean).length;
   const [name, setName] = useState(stored<string>(NAME_KEY) ?? '');
   const [code, setCode] = useState(linkCode ?? '');
   const nameOk = TOY || isValidNickname(name);
@@ -68,9 +94,33 @@ export function Entry({ t, linkCode, actions }: EntryProps) {
 
       {view === 'menu' && (
         <div className="entry-form">
+          <button className="default big" onClick={() => setView('local')}>{t.local}</button>
           <button className="primary big" onClick={() => setView('solo')}>{t.solo}</button>
           <button className="default big" onClick={() => setView('multi')}>{t.multi}</button>
         </div>
+      )}
+
+      {/* Pass and Play: one device handed round; each seat is a person or a computer, and two at least are people. */}
+      {view === 'local' && (
+        <form className="entry-form" onSubmit={(e) => { e.preventDefault(); store(LOCAL_KEY, { humans, options: localOptions }); actions.local(humans, { ...localOptions, difficulty: levelFor(humans.length, localOptions.difficulty) }); }}>
+          <Segmented label={t.seats} value={humans.length} options={[2, 3, 4].map((n) => ({ value: n, label: t.players(n), picture: <PawnRow n={n} /> }))}
+            onChange={(n) => setHumans(resizeSeats(humans, n))} />
+          <ol className="roster local-roster" aria-label={t.players(humans.length)}>
+            {humans.map((human, i) => (
+              <li key={i}>
+                <span className={`swatch seat-${SEAT_COLORS[i]}`} aria-hidden="true" />
+                <span className="roster-name">{human ? t.localPlayer(i + 1) : t.computerSlot}</span>
+                <Segmented label={t.localPlayer(i + 1)} value={human ? 'human' : 'computer'} disabled={human && people <= 2}
+                  options={[{ value: 'human', label: t.human, picture: t.human }, { value: 'computer', label: t.computerSlot, picture: t.computerSlot }]}
+                  onChange={(v) => setHumans(humans.map((h, j) => (j === i ? v === 'human' : h)))} />
+              </li>
+            ))}
+          </ol>
+          {humans.length >= 3 && <Segmented label={t.mode} value={localOptions.mode} options={goalOptions(t)} onChange={(mode) => setLocalOptions({ ...localOptions, mode })} />}
+          {people < humans.length && <Difficulty t={t} players={humans.length} options={localOptions} onChange={setLocalOptions} />}
+          <button className="primary big" type="submit">{t.start}</button>
+          <button className="text" type="button" onClick={() => setView('menu')}>{t.back}</button>
+        </form>
       )}
 
       {view === 'solo' && (

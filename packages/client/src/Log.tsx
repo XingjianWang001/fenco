@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Pos, Wall } from '@fenco/engine';
 import type { RoomView } from '@fenco/shared';
 import { Board, SEAT_COLORS, seatClass } from './Board.tsx';
-import { seatName } from './Game.tsx';
+import { seatName, viewpoint } from './Game.tsx';
 import type { Strings } from './i18n.ts';
 import { entryLine, recordText, replay, stateAt, wallKey, wallOwners, type Frame } from './log.ts';
 import { GAP, Icon } from './Pictures.tsx';
@@ -17,8 +17,9 @@ const STEP_MS = 900;
 export function Replay({ room, me, t, onClose }: { room: RoomView; me: string; t: Strings; onClose: () => void }) {
   const game = room.game!;
   const log = room.log ?? []; // a server from before the record sends none
-  const mySeat = room.seats.findIndex((s) => s.id === me);
-  const turns = mySeat >= 0 ? game.sides[mySeat] : 0;
+  const { view } = viewpoint(room, me);
+  const mySeat = room.local ? -1 : view; // a shared device has no goal of its own to outline
+  const turns = view >= 0 ? game.sides[view] : 0;
   const frames = useMemo(() => replay(log, game), [log, game.sides, game.size]);
   const owners = useMemo(() => wallOwners(log), [log]);
   const n = frames.length;

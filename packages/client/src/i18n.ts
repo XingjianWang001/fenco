@@ -6,8 +6,14 @@ export type Locale = 'zh' | 'en';
 
 const zh = {
   title: '封锁棋',
+  local: '本机',
   solo: '单人',
   multi: '多人',
+  localPlayer: (n: number) => `玩家 ${n}`,
+  human: '人',
+  tooFewHumans: '至少 2 位玩家',
+  turnOf: (name: string) => `轮到 ${name}`,
+  leaveLocal: '现在离开，这局就结束了。',
   rules: '规则',
   language: 'English',
   sound: '音效',
@@ -114,8 +120,14 @@ export type Strings = typeof zh;
 
 const en: Strings = {
   title: 'Fenco',
+  local: 'Pass & play',
   solo: 'Solo',
   multi: 'Online',
+  localPlayer: (n) => `Player ${n}`,
+  human: 'Human',
+  tooFewHumans: 'Need 2 people',
+  turnOf: (name) => `${name}'s turn`,
+  leaveLocal: 'Leaving now ends this game.',
   rules: 'Rules',
   language: '中文',
   sound: 'Sound',
