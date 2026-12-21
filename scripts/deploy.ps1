@@ -22,6 +22,10 @@ $configPath = Join-Path $repoRoot '.deploy-private.local.json'
 $toySlug = 'fenco'
 $toyDist = Join-Path $repoRoot 'packages/client/dist-toy'
 $tunnel = $null
+# Windows PowerShell 5.1 or pwsh on Windows; pwsh on macOS and Linux otherwise ($IsWindows is unknown to 5.1, where StrictMode rejects it).
+$onWindows = [Environment]::OSVersion.Platform -eq 'Win32NT'
+# pnpm.cmd rather than the pnpm.ps1 shim on Windows, so $LASTEXITCODE is pnpm's own.
+$pnpm = if ($onWindows) { 'pnpm.cmd' } else { 'pnpm' }
 
 function Assert-ExitCode([string]$Step) {
   if ($LASTEXITCODE -ne 0) { throw "$Step failed (exit code $LASTEXITCODE)." }
@@ -41,26 +45,27 @@ function Read-DeployConfig {
 function Get-ToyCli {
   $installed = Get-Command toy -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($installed) { return $installed.Source }
-  $default = Join-Path $env:LOCALAPPDATA 'Programs\toy\toy.exe'
-  if (Test-Path -LiteralPath $default -PathType Leaf) { return $default }
-  throw 'The toy CLI was not found (on PATH or in %LOCALAPPDATA%\Programs\toy). Install it and run "toy login".'
+  if ($onWindows) {
+    $default = Join-Path $env:LOCALAPPDATA 'Programs\toy\toy.exe'
+    if (Test-Path -LiteralPath $default -PathType Leaf) { return $default }
+  }
+  throw 'The toy CLI was not found (on PATH, or on Windows in %LOCALAPPDATA%\Programs\toy). Install it and run "toy login".'
 }
 
 function Build-ToyPackage([string]$ServerUrl) {
   Write-Host "Building the Toy Edition against $ServerUrl..."
-  # pnpm.cmd rather than the pnpm.ps1 shim, so $LASTEXITCODE is pnpm's own.
-  & pnpm.cmd install --frozen-lockfile --reporter=silent
+  & $pnpm install --frozen-lockfile --reporter=silent
   Assert-ExitCode 'Installing dependencies'
   $env:VITE_SERVER_URL = $ServerUrl
   try {
-    & pnpm.cmd build:toy
+    & $pnpm build:toy
     Assert-ExitCode 'Building the Toy Edition'
   } finally { Remove-Item Env:VITE_SERVER_URL -ErrorAction SilentlyContinue }
   # Platform limits: 50MB for the whole package, 1MB for the entry index.html.
   $total = (Get-ChildItem -LiteralPath $toyDist -Recurse -File | Measure-Object -Property Length -Sum).Sum
   if ($total -gt 50MB) { throw ('The Toy package is {0:N1}MB; the platform limit is 50MB.' -f ($total / 1MB)) }
   if ((Get-Item -LiteralPath (Join-Path $toyDist 'index.html')).Length -gt 1MB) { throw 'The Toy index.html is over the 1MB limit.' }
-  Write-Host ('Toy package built in packages\client\dist-toy ({0:N1}MB).' -f ($total / 1MB))
+  Write-Host ('Toy package built in packages/client/dist-toy ({0:N1}MB).' -f ($total / 1MB))
 }
 
 function Get-ToyListing([string]$Cli) {
@@ -150,6 +155,10 @@ try {
 
   $target = "$($config.User)@$($config.Host)"
   if ($key.PSIsContainer) { throw 'The PEM path must be a file.' }
+  # OpenSSH on macOS and Linux refuses a key that group or others can read; say so before it does (pwsh 7.3+ there).
+  if (-not $onWindows -and ([int][IO.File]::GetUnixFileMode($key.FullName) -band 63)) {
+    throw "ssh will refuse $($key.FullName) while others can read it: run chmod 600 on it."
+  }
   $keyPath = $key.FullName
 
   $sshOptions = @('-o', 'ConnectTimeout=20', '-o', 'ConnectionAttempts=3', '-o', 'PasswordAuthentication=no',
