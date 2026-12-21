@@ -1,6 +1,7 @@
 // Real-browser check: builds the client, starts a server and headless Chrome on free ports, plays a solo turn and opens a
 // multiplayer room with a socket.io bot, and saves screenshots. Adapted from coup_online's scripts/ui-check.mjs.
 //   node scripts/ui-check.mjs [out-dir]   env: W/H viewport, MOBILE=1, LOCALE=zh|en, NO_BUILD=1, CHROME=path
+// CHROME may be as old as the app WebViews the Toy Edition meets (Chromium 87; CI runs both), so the page scripts here keep to what it has.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -156,6 +157,11 @@ async function main() {
     const file = join(out, `${name}.png`);
     writeFileSync(file, Buffer.from(data, 'base64'));
     console.log('shot', file);
+    // A colour the browser cannot use leaves an SVG fill at its initial black (an old WebView and oklch(), say); nothing here is meant to be black.
+    const black = await evaluate(`[...document.querySelectorAll('svg rect, svg circle, svg ellipse, svg path, svg polygon')]
+      .filter((e) => !e.closest('defs, clipPath, mask') && getComputedStyle(e).fill === 'rgb(0, 0, 0)')
+      .map((e) => e.tagName + '.' + [...e.classList].join('.') + ' in ' + (e.closest('svg').getAttribute('class') ?? 'svg'))`);
+    if (black.length) throw new Error(`${name}: painted black, the fallback for a colour the browser could not use: ${[...new Set(black)].join(', ')}`);
   };
 
   await cdp('Page.navigate', { url });
@@ -221,7 +227,10 @@ async function main() {
   const escape = async () => {
     await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-    await waitFor('.board:not(:has(.wall.preview)) .destination');
+    // Written without :has(), which an old CHROME (see the header) cannot parse
+    await withTimeout((async () => {
+      while (!(await evaluate(`!document.querySelector('.board .wall.preview') && !!document.querySelector('.board .destination')`))) await sleep(100);
+    })(), STEP_TIMEOUT_MS, 'held wall put back');
   };
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86 });
   await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86 });

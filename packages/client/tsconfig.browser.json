@@ -1,0 +1,10 @@
+{
+  "//": "What ships to the browser, held to what an app WebView as old as Chrome 87 has: no ES2022 built-ins but Intl.Segmenter, and no Node types (they add Array.prototype.at and the like).",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2021", "ES2022.Intl", "DOM", "DOM.Iterable"],
+    "types": []
+  },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts"]
+}

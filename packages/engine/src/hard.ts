@@ -147,7 +147,7 @@ function wasted(b: Board, map: Int16Array, seat: number, history: readonly strin
   const layout = b.walls().join(',');
   const routes: number[] = [];
   // The server's history already ends with the position being decided; count that once, below.
-  const last = history.at(-1) === keyOf(b, seat) ? history.length - 2 : history.length - 1;
+  const last = history[history.length - 1] === keyOf(b, seat) ? history.length - 2 : history.length - 1;
   for (let i = last; i >= 0; i--) {
     const [pawns, walls, , turn] = history[i].split('|');
     if (walls !== layout) break;

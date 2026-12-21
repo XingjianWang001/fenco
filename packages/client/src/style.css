@@ -1,4 +1,6 @@
-/* 封锁棋 — "The Walnut Board". Tokens and rules live in DESIGN.md; light theme only. */
+/* 封锁棋 — "The Walnut Board". Tokens and rules live in DESIGN.md; light theme only.
+   App WebViews (Bilibili on Android) can be as old as Chrome 87. The build gives literal oklch() a plain fallback; anything newer that
+   it cannot lower needs a plain declaration before it, or @supports when the value holds var(). legacyCss.ts checks this on every build. */
 :root {
   color-scheme: light;
   /* Neutral: a linen table under a walnut board */
@@ -58,11 +60,12 @@ body {
   font-family: var(--sans);
   -webkit-tap-highlight-color: transparent;
 }
-#root { min-height: 100dvh; }
+#root { min-height: 100vh; min-height: 100dvh; }
 
 .app {
   max-width: 640px;
   margin: 0 auto;
+  min-height: 100vh;
   min-height: 100dvh;
   padding: calc(8px + var(--safe-top)) calc(16px + var(--safe-right)) calc(16px + var(--safe-bottom)) calc(16px + var(--safe-left));
   display: flex;
@@ -343,7 +346,10 @@ button.add:hover:not(:disabled) { background: none; color: var(--ink); }
 .countdown.mine { color: var(--walnut-lo); font-weight: 700; }
 .countdown.urgent { color: var(--error); }
 
-.board-wrap { width: min(100%, calc(100dvh - 300px - var(--safe-top) - var(--safe-bottom))); min-width: min(100%, 300px); margin: 0 auto; }
+.board-wrap { width: min(100%, calc(100vh - 300px - var(--safe-top) - var(--safe-bottom))); min-width: min(100%, 300px); margin: 0 auto; }
+@supports (height: 1dvh) {
+  .board-wrap { width: min(100%, calc(100dvh - 300px - var(--safe-top) - var(--safe-bottom))); }
+}
 .board { display: block; width: 100%; height: auto; touch-action: none; user-select: none; }
 .board:focus:not(:focus-visible) { outline: none; }
 .board-frame { fill: var(--walnut); }
@@ -377,8 +383,8 @@ button.add:hover:not(:disabled) { background: none; color: var(--ink); }
 @keyframes set { from { opacity: 0; } }
 /* Your held wall is nearly solid in your colour, so it reads as yours; only the dashed rim says it isn't down yet.
    An illegal one empties out to a red outline, so Vermilion's own wall never reads as an error. */
-.wall.preview { fill: color-mix(in oklch, var(--wall) 90%, transparent); stroke-dasharray: 0.08 0.06; pointer-events: none; }
-.wall.preview.illegal { fill: oklch(0.53 0.19 27 / 0.12); stroke: var(--error); stroke-width: 0.05; }
+.wall.preview { fill: var(--wall); fill-opacity: 0.9; stroke-dasharray: 0.08 0.06; pointer-events: none; }
+.wall.preview.illegal { fill: oklch(0.53 0.19 27 / 0.12); fill-opacity: 1; stroke: var(--error); stroke-width: 0.05; }
 .aim { pointer-events: none; }
 .aim-band { fill: oklch(0.86 0.13 85 / 0.5); stroke: var(--brass-lo); stroke-width: 0.04; }
 .aim-line { stroke: var(--brass-hi); stroke-width: 0.12; }
@@ -430,6 +436,7 @@ dialog.panel {
   color: var(--ink);
   padding: 24px;
   width: min(600px, calc(100vw - 32px));
+  max-height: 85vh;
   max-height: 85dvh;
 }
 dialog.panel[open] { animation: rise 260ms var(--ease-out); }
@@ -442,12 +449,15 @@ dialog.rules li p { margin: 0; font-size: 15px; line-height: 1.6; }
 .rule-pictures .mini { height: 64px; width: auto; }
 .rules-small { margin: 0 0 20px; padding-top: 16px; border-top: 1px solid var(--divider); font-size: 13px; line-height: 1.7; color: var(--ink-2); }
 /* Replay: the full board stepped through, a scrubber, the transport, and every turn as a little board to jump to */
-dialog.replay { width: min(640px, calc(100vw - 32px)); max-height: 94dvh; padding: 16px 20px 20px; }
+dialog.replay { width: min(640px, calc(100vw - 32px)); max-height: 94vh; max-height: 94dvh; padding: 16px 20px 20px; }
 .replay-body { --chrome: 320px; display: flex; flex-direction: column; gap: 12px; }
 .replay-head { display: flex; align-items: center; gap: 4px; margin-right: -8px; }
 .replay-head h2 { font-family: var(--serif); font-size: 22px; font-weight: 600; margin: 0 auto 0 0; }
 .replay-text { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--linen); color: var(--ink); font: inherit; font-size: 13px; line-height: 1.6; resize: vertical; }
-.replay-board { width: min(100%, calc(94dvh - 32px - var(--chrome))); margin: 0 auto; }
+.replay-board { width: min(100%, calc(94vh - 32px - var(--chrome))); margin: 0 auto; }
+@supports (height: 1dvh) {
+  .replay-board { width: min(100%, calc(94dvh - 32px - var(--chrome))); }
+}
 .replay-board .board { touch-action: auto; }
 .replay-now { display: flex; align-items: center; gap: 8px; min-height: 24px; font-size: 15px; }
 .replay-who { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -475,9 +485,12 @@ button.thumb:hover .log-board { filter: brightness(1.04); }
 button.thumb[aria-current='step'] { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--walnut); }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .log-board { display: block; width: 100%; height: auto; }
-.log-board .board-bed { fill: color-mix(in oklch, var(--groove) 30%, var(--maple)); }
+.log-board .board-bed { fill: oklch(0.679 0.0705 66); } /* --groove 30% into --maple, mixed in oklch */
 .log-board .wall { stroke-width: 0.08; }
-.log-board .wall.old { fill: color-mix(in oklch, var(--wall) 70%, var(--maple)); stroke: none; }
+.log-board .wall.old { fill: var(--wall); stroke: none; }
+@supports (color: color-mix(in oklch, red, red)) {
+  .log-board .wall.old { fill: color-mix(in oklch, var(--wall) 70%, var(--maple)); }
+}
 .log-board .pawn-body { stroke: oklch(0.25 0.04 50 / 0.7); stroke-width: 0.08; }
 .log-board .pawn.still { opacity: 0.4; }
 .log-ghost { fill: none; stroke: var(--ink); stroke-width: 0.1; stroke-dasharray: 0.16 0.11; opacity: 0.7; }
@@ -488,12 +501,15 @@ dialog.confirm { width: min(400px, calc(100vw - 32px)); }
 dialog.confirm p { margin: 0 0 16px; line-height: 1.6; }
 
 @media (max-width: 768px) {
-  dialog.replay { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; padding: calc(12px + var(--safe-top)) calc(16px + var(--safe-right)) calc(16px + var(--safe-bottom)) calc(16px + var(--safe-left)); }
-  .replay-board { width: min(100%, calc(100dvh - var(--chrome) - var(--safe-top) - var(--safe-bottom))); }
+  dialog.replay { width: 100vw; max-width: 100vw; height: 100vh; height: 100dvh; max-height: 100vh; max-height: 100dvh; border-radius: 0; padding: calc(12px + var(--safe-top)) calc(16px + var(--safe-right)) calc(16px + var(--safe-bottom)) calc(16px + var(--safe-left)); }
+  .replay-board { width: min(100%, calc(100vh - var(--chrome) - var(--safe-top) - var(--safe-bottom))); }
+  @supports (height: 1dvh) {
+    .replay-board { width: min(100%, calc(100dvh - var(--chrome) - var(--safe-top) - var(--safe-bottom))); }
+  }
   .filmstrip { margin-inline: -16px; padding-inline: 16px; }
   .replay-body { min-height: 100%; }
   .replay-now { margin-top: auto; } /* the board at the top, everything you press together at the bottom, under the thumb */
-  dialog.rules { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; padding: calc(24px + var(--safe-top)) calc(20px + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(20px + var(--safe-left)); }
+  dialog.rules { width: 100vw; max-width: 100vw; height: 100vh; height: 100dvh; max-height: 100vh; max-height: 100dvh; border-radius: 0; padding: calc(24px + var(--safe-top)) calc(20px + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(20px + var(--safe-left)); }
 }
 @media (max-width: 420px) {
   .seats { grid-template-columns: 1fr 1fr; }

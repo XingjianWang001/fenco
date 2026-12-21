@@ -37,3 +37,13 @@ jobs:
           # Ubuntu 24.04 的 AppArmor 默认禁止 Chrome 沙箱需要的非特权用户命名空间
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           pnpm ui-check
+      - name: Run browser UI check in Chromium 87
+        # The Toy Edition runs in app WebViews about this old (the board once rendered black there); see packages/client/legacyCss.ts
+        env:
+          CHROME: ${{ runner.temp }}/chrome-linux/chrome
+          NO_BUILD: '1'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/chromium87.zip" https://storage.googleapis.com/chromium-browser-snapshots/Linux_x64/812847/chrome-linux.zip
+          unzip -q "$RUNNER_TEMP/chromium87.zip" -d "$RUNNER_TEMP"
+          "$CHROME" --version
+          pnpm ui-check

@@ -7,6 +7,9 @@ CI runs `pnpm test`, `pnpm typecheck`, `pnpm build:client` and `pnpm ui-check`; 
 ## Rules and design
 Game rules and their decisions live in `docs/spec.md`; check it before changing what the engine allows. Visual rules live in `DESIGN.md`.
 
+## Old browsers
+The Toy Edition runs in Android app WebViews as old as Chromium 87, where an unusable colour paints the board black. The client build fails on CSS without a fallback (`packages/client/legacyCss.ts`), and `pnpm typecheck` checks browser code against `packages/client/tsconfig.browser.json` (no ES2022 built-ins but `Intl.Segmenter`). CI also runs `ui-check` in Chromium 87; to do that locally, unzip `https://storage.googleapis.com/chromium-browser-snapshots/Mac/812851/chrome-mac.zip` and pass `CHROME=<dir>/chrome-mac/Chromium.app/Contents/MacOS/Chromium`.
+
 ## Deploys
 `deploy.cmd` publishes HEAD to the production server, so run it only when the user asks. `.deploy-private.local.json` and `.private-credits/` hold server access and filing details; never read or print them.
 
