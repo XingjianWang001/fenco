@@ -336,12 +336,26 @@ async function main() {
   await evaluate(`document.querySelector('dialog.replay .replay-head .icon-button').click()`);
   await waitFor('dialog.replay:not([open])');
 
+  // The phone's Back asks before leaving; Back again closes the question, and a refresh adds no more history entries
+  await evaluate('history.back()');
+  await waitFor('dialog.confirm[open]');
+  await evaluate('history.back()');
+  await waitFor('dialog.confirm:not([open])');
+  const entries = await evaluate('history.length');
+  await cdp('Page.reload');
+  await sleep(300);
+  await waitFor('.board');
+  await sleep(200);
+  if ((await evaluate('history.length')) !== entries) throw new Error('a refresh added history entries');
+
   // Leave and open a multiplayer room; a bot joins by Room Code
   await click('^离开$');
   await waitFor('dialog.confirm[open]');
   await shot('7-leave-confirm');
   await evaluate(`[...document.querySelectorAll('dialog.confirm button')].find((b) => b.textContent === '离开').click()`);
   await waitFor('.masthead-title');
+  await sleep(200);
+  if (await evaluate('history.state')) throw new Error('the entries that catch Back are still there after leaving');
   await click('^多人$');
   await waitFor('input');
   await type('input', '木匠');

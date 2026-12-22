@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
 import { VERSION_MISMATCH, type ClientIntent, type ErrorCode, type Options, type RoomView } from '@fenco/shared';
+import { useBackGuard } from './backGuard.ts';
 import { followToySafeArea, TOY, toyNickname } from './edition.ts';
 import { Entry, FilingFooter, type Filing } from './Entry.tsx';
 import { Game } from './Game.tsx';
@@ -119,10 +120,17 @@ export function App() {
   };
 
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const playing = room?.game?.winner === null;
   const leave = () => {
-    if (room?.game && room.game.winner === null) return setConfirmLeave(true);
+    if (playing) return setConfirmLeave(true);
     send({ type: 'leaveRoom' });
   };
+  // Back closes the open dialog, else asks before leaving. After a refresh we can't tell until the room is back, or the seat is gone.
+  useBackGuard(room || !stored(SESSION_KEY) ? playing : null, () => {
+    const dialog = document.querySelector<HTMLDialogElement>('dialog[open]');
+    if (dialog) dialog.close();
+    else setConfirmLeave(true);
+  });
 
   return (
     <div className="app">
@@ -154,7 +162,7 @@ export function App() {
           <Lobby room={room} me={me} t={t} send={send} />
         )}
       </main>
-      <Dialog open={confirmLeave} onClose={() => setConfirmLeave(false)} className="confirm">
+      <Dialog open={confirmLeave && playing} onClose={() => setConfirmLeave(false)} className="confirm">
         <p>{room?.local ? t.leaveLocal : t.leaveConfirm}</p>
         <div className="control-row">
           <span className="spacer" />
