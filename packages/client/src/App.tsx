@@ -7,6 +7,7 @@ import { createEntryRequests } from './entryRequests.ts';
 import { Game } from './Game.tsx';
 import { initialLocale, saveLocale, strings, type Locale, type Strings } from './i18n.ts';
 import { Lobby } from './Lobby.tsx';
+import { lockScroll } from './scrollLock.ts';
 import { Replay } from './Log.tsx';
 import { useAutoDismiss } from './notice.ts';
 import { GoalPicture, Icon, Mini } from './Pictures.tsx';
@@ -301,6 +302,7 @@ function Dialog({ open, onClose, className, children }: { open: boolean; onClose
     if (open && !d.open) d.showModal();
     if (!open && d.open) d.close();
   }, [open]);
+  useEffect(() => (open ? lockScroll() : undefined), [open]);
   return (
     <dialog ref={ref} className={`panel ${className}`} onClose={onClose} onClick={(e) => { if (e.target === ref.current) onClose(); }}>
       {children}

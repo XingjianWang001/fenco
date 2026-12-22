@@ -75,6 +75,7 @@
 
 - 照搬 coup_online 的 monorepo：`engine`（纯规则）→ `shared`（协议）→ `server`（权威）与 `client`（只发意图）。从 coup 复制房间、重连、edition（网站版/Toy 版）、Toy SDK、ui-check、CI 的做法，不带 git 历史。
 - 网站版中英双语，Toy 版只有中文；两版共用一个房间池，以协议版本号防版本不一致。
+- 复制链接或棋谱时浏览器不让写剪贴板，就把文字选中显示出来，供手动复制。
 
 ## 视觉与声音
 

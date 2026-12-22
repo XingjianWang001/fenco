@@ -106,7 +106,8 @@ button {
   cursor: pointer;
   transition: transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 150ms, border-color 150ms;
 }
-button:hover:not(:disabled) { background: var(--raised); border-color: var(--ink-3); }
+/* A tapped button stays :hover on a touch screen until the next tap, so hover looks are for devices that hover. */
+@media (hover: hover) { button:hover:not(:disabled) { background: var(--raised); border-color: var(--ink-3); } }
 button:active:not(:disabled) { transform: translateY(1px) scale(0.97); transition-duration: 70ms; }
 button:disabled { opacity: 0.45; cursor: default; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -117,7 +118,7 @@ button.primary {
   font-weight: 700;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.5), 0 1px 0 var(--brass-lo);
 }
-button.primary:hover:not(:disabled) { background: linear-gradient(180deg, var(--brass-hi), var(--brass) 70%, var(--brass-lo)); border-color: var(--brass-lo); }
+@media (hover: hover) { button.primary:hover:not(:disabled) { background: linear-gradient(180deg, var(--brass-hi), var(--brass) 70%, var(--brass-lo)); border-color: var(--brass-lo); } }
 button.primary:disabled { background: var(--paper); border-color: var(--hairline); color: var(--ink-3); box-shadow: none; opacity: 1; }
 button.ghost { background: transparent; color: var(--ink-2); }
 button.text {
@@ -127,7 +128,7 @@ button.text {
   font-size: 14px;
   padding: 10px 8px;
 }
-button.text:hover:not(:disabled) { background: none; text-decoration: underline; }
+@media (hover: hover) { button.text:hover:not(:disabled) { background: none; text-decoration: underline; } }
 button.big { width: 100%; font-size: 16px; }
 button.icon-button {
   min-width: 44px;
@@ -138,7 +139,7 @@ button.icon-button {
   border: none;
   color: var(--ink-2);
 }
-button.icon-button:hover:not(:disabled) { background: var(--raised); color: var(--ink); }
+@media (hover: hover) { button.icon-button:hover:not(:disabled) { background: var(--raised); color: var(--ink); } }
 button.icon-button[aria-pressed='false'] { color: var(--ink-3); }
 .icon { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .icon .fill { fill: currentColor; stroke: none; }
@@ -189,7 +190,7 @@ input:focus { outline: none; border-color: var(--brass-lo); box-shadow: 0 0 0 3p
 .segmented button.on { background: var(--paper); color: var(--ink); border-color: var(--hairline); font-weight: 600; box-shadow: 0 1px 2px oklch(0.4 0.05 55 / 0.12); }
 .segmented button > * { transition: opacity 150ms; }
 .segmented button:not(.on) > * { opacity: 0.5; }
-.segmented button:not(.on):hover > * { opacity: 0.8; }
+@media (hover: hover) { .segmented button:not(.on):hover > * { opacity: 0.8; } }
 .segmented .mini { width: 52px; }
 .segmented.rows { flex-wrap: wrap; }
 .segmented.rows button { flex: 1 1 30%; }
@@ -268,7 +269,7 @@ kbd {
 /* Filing line under the entry (Web Edition only) */
 .filing { margin-top: auto; padding-top: 32px; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; font-size: 12px; }
 .filing a { color: var(--ink-3); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; min-height: 24px; }
-.filing a:hover { color: var(--ink-2); text-decoration: underline; }
+@media (hover: hover) { .filing a:hover { color: var(--ink-2); text-decoration: underline; } }
 
 /* Lobby */
 .lobby { display: flex; flex-direction: column; gap: 24px; width: min(520px, 100%); }
@@ -286,6 +287,7 @@ kbd {
 .code-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .code-line .segmented button { font-size: 14px; }
 .invite { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.invite-link { width: 100%; }
 .qr { border-radius: var(--r-md); border: 1px solid var(--hairline); background: white; padding: 8px; cursor: zoom-out; }
 .roster { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .roster li { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 4px 0 12px; border-radius: var(--r-md); background: var(--paper); border: 1px solid var(--divider); }
@@ -299,7 +301,7 @@ kbd {
 .segmented button:disabled { cursor: default; }
 .swatch.vacant { opacity: 0.3; box-shadow: 0 0 0 1px oklch(0.6 0.03 60 / 0.5); }
 button.add { flex: 1; display: flex; align-items: center; gap: 8px; margin-left: -4px; padding: 0 4px; min-height: 44px; border: none; background: none; color: var(--ink-2); }
-button.add:hover:not(:disabled) { background: none; color: var(--ink); }
+@media (hover: hover) { button.add:hover:not(:disabled) { background: none; color: var(--ink); } }
 .host { display: inline-flex; color: var(--ink-2); }
 .host .icon { width: 18px; height: 18px; }
 .waiting { display: flex; align-items: center; gap: 12px; }
@@ -442,6 +444,12 @@ dialog.panel {
   width: min(600px, calc(100vw - 32px));
   max-height: 85vh;
   max-height: 85dvh;
+  /* What newer browsers give a modal dialog by themselves. In Chromium 87 it is part of the page and scrolls with it, which scrollLock.ts stops. */
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 dialog.panel[open] { animation: rise 260ms var(--ease-out); }
 dialog::backdrop { background: oklch(0.3 0.04 55 / 0.45); backdrop-filter: blur(4px); }
@@ -457,7 +465,7 @@ dialog.replay { width: min(640px, calc(100vw - 32px)); max-height: 94vh; max-hei
 .replay-body { --chrome: 320px; display: flex; flex-direction: column; gap: 12px; }
 .replay-head { display: flex; align-items: center; gap: 4px; margin-right: -8px; }
 .replay-head h2 { font-family: var(--serif); font-size: 22px; font-weight: 600; margin: 0 auto 0 0; }
-.replay-text { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--linen); color: var(--ink); font: inherit; font-size: 13px; line-height: 1.6; resize: vertical; }
+.replay-text { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--linen); color: var(--ink); font: inherit; font-size: 16px; line-height: 1.6; resize: vertical; }
 .replay-board { width: min(100%, calc(94vh - 32px - var(--chrome))); margin: 0 auto; }
 @supports (height: 1dvh) {
   .replay-board { width: min(100%, calc(94dvh - 32px - var(--chrome))); }
@@ -484,8 +492,8 @@ button.play .icon { width: 24px; height: 24px; }
 .filmstrip { list-style: none; margin: 0 -20px; padding: 6px 20px 8px; display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: var(--hairline) transparent; }
 .filmstrip li { flex: none; width: 64px; scroll-snap-align: center; }
 button.thumb { position: relative; display: block; width: 100%; min-height: 0; padding: 0; border: none; border-radius: 7px; background: none; }
-button.thumb:hover:not(:disabled) { background: none; }
-button.thumb:hover .log-board { filter: brightness(1.04); }
+@media (hover: hover) { button.thumb:hover:not(:disabled) { background: none; } }
+@media (hover: hover) { button.thumb:hover .log-board { filter: brightness(1.04); } }
 button.thumb[aria-current='step'] { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--walnut); }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .log-board { display: block; width: 100%; height: auto; }

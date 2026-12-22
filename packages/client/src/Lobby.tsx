@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { MAX_SEATS, type ClientIntent, type RoomView } from '@fenco/shared';
 import { SEAT_COLORS } from './Board.tsx';
+import { copyText, selectAll } from './clipboard.ts';
 import { Difficulty, goalOptions, Segmented } from './Entry.tsx';
 import { computerName } from './Game.tsx';
 import { inviteLink, toyQrCode, toyShare } from './edition.ts';
@@ -20,6 +21,7 @@ export function Lobby({ room, me, t, suspended, send }: LobbyProps) {
   const isHost = room.hostId === me;
   const host = room.players.find((p) => p.id === room.hostId);
   const [copied, setCopied] = useState(false);
+  const [manual, setManual] = useState(false); // the clipboard refused: the link to copy by hand
   const [share, setShare] = useState<((code: string) => void) | null>(null);
   const [qr, setQr] = useState<((code: string) => Promise<string>) | null>(null);
   const [qrImage, setQrImage] = useState<string | null>(null);
@@ -30,14 +32,11 @@ export function Lobby({ room, me, t, suspended, send }: LobbyProps) {
     void toyQrCode().then((fn) => setQr(() => fn));
   }, []);
 
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      window.prompt(t.copy, link); // clipboard blocked: let them copy it by hand
-    }
+  const copy = async (e: React.MouseEvent) => {
+    setManual(false); // a second try puts the box back with its text selected again
+    if (!(await copyText(link, e.currentTarget))) return setManual(true);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   };
 
   const name = (p: RoomView['players'][number]) => {
@@ -65,6 +64,7 @@ export function Lobby({ room, me, t, suspended, send }: LobbyProps) {
           {share && <button className="ghost" onClick={() => share(room.code)}>{t.share}</button>}
           {qr && <button className="ghost" onClick={() => void qr(room.code).then(setQrImage, () => {})}>{t.qr}</button>}
         </div>
+        {manual && <input className="invite-link" readOnly value={link} aria-label={t.copy} autoFocus ref={selectAll} onFocus={(e) => e.currentTarget.select()} />}
         {qrImage && <img className="qr" src={qrImage} alt={t.qr} width={240} height={240} onClick={() => setQrImage(null)} />}
       </section>
 
