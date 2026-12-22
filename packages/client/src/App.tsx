@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
 import { VERSION_MISMATCH, type ClientIntent, type ErrorCode, type Options, type RoomView } from '@fenco/shared';
+import { useBackGuard } from './backGuard.ts';
 import { followToySafeArea, TOY, toyNickname } from './edition.ts';
 import { cleanCode, Entry, FilingFooter, type Filing } from './Entry.tsx';
 import { createEntryRequests } from './entryRequests.ts';
@@ -177,6 +178,7 @@ export function App() {
   };
 
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const playing = room?.game?.winner === null;
   const leaveNow = () => {
     leftSeat.current = seat.rejoin();
     seat.release();
@@ -185,9 +187,15 @@ export function App() {
     send({ type: 'leaveRoom' });
   };
   const leave = () => {
-    if (room?.game && room.game.winner === null) return setConfirmLeave(true);
+    if (playing) return setConfirmLeave(true);
     leaveNow();
   };
+  // Back closes the open dialog, else asks before leaving. After a refresh we can't tell until the room is back, or the seat is gone.
+  useBackGuard(room || !seat.rejoin() ? playing : null, () => {
+    const dialog = document.querySelector<HTMLDialogElement>('dialog[open]');
+    if (dialog) dialog.close();
+    else setConfirmLeave(true);
+  });
 
   const showPicture = pictureOpen && room !== null && me !== null && hasVictory(room, me);
 
@@ -223,7 +231,7 @@ export function App() {
           <Lobby room={room} me={me} t={t} suspended={suspended} send={send} />
         )}
       </main>
-      <Dialog open={confirmLeave} onClose={() => setConfirmLeave(false)} className="confirm">
+      <Dialog open={confirmLeave && playing} onClose={() => setConfirmLeave(false)} className="confirm">
         <p>{room?.local ? t.leaveLocal : t.leaveConfirm}</p>
         <div className="control-row">
           <span className="spacer" />
