@@ -1,7 +1,7 @@
 # Repository guidance
 
 ## Commands
-CI runs `pnpm test`, `pnpm typecheck`, `pnpm build:client` and `pnpm ui-check`; `.github/workflows/ci.yml` has the exact steps. The Claude Code Stop hook runs `pnpm typecheck` and `pnpm test` when `packages/` changed. Run one package with `pnpm --filter @fenco/<engine|shared|server|client> test`.
+CI runs `pnpm test`, `pnpm typecheck`, `pnpm build:client` and `pnpm ui-check`; `.github/workflows/ci.yml` has the exact steps. The Claude Code Stop hook runs `pnpm typecheck` and `pnpm test` when `packages/` has uncommitted changes, so leave that run to it. It skips committed work: before a commit, run both once yourself. Run one package with `pnpm --filter @fenco/<engine|shared|server|client> test`.
 `node packages/engine/bench/arena.ts` takes several minutes; run it only when changing the computer player.
 
 ## Rules and design
