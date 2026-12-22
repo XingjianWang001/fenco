@@ -36,6 +36,8 @@ export type ClientIntent =
   /** Pass and Play: one device, a human or a computer in each seat, at least two humans. */
   | { type: 'startLocal'; humans: boolean[]; options: Options }
   | { type: 'setOptions'; options: Options }
+  /** The host lets Quick Join bring strangers in, or not; the code and link work either way. */
+  | { type: 'setRoomOpen'; open: boolean }
   | { type: 'addComputer' }
   | { type: 'removePlayer'; playerId: string }
   | { type: 'startGame' }
@@ -112,6 +114,8 @@ export function parseClientIntent(raw: unknown): ClientIntent | null {
       const options = parseOptions(r.options);
       return options ? { type: 'setOptions', options } : null;
     }
+    case 'setRoomOpen':
+      return typeof r.open === 'boolean' ? { type: 'setRoomOpen', open: r.open } : null;
     case 'removePlayer':
       return isString(r.playerId) ? { type: 'removePlayer', playerId: r.playerId } : null;
     case 'playTurn': {
@@ -150,6 +154,8 @@ export interface RoomView {
   solo: boolean;
   /** Pass and Play: every human seat is played from this one device, with no clock. Absent from older servers. */
   local?: boolean;
+  /** Quick Join may bring strangers here. Everyone is sent it, only the host is shown it. Absent from older servers. */
+  open?: boolean;
   hostId: string;
   players: RoomPlayer[]; // join order; also the seat order of the current game
   options: Options;

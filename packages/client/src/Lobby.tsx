@@ -52,7 +52,14 @@ export function Lobby({ room, me, t, suspended, send }: LobbyProps) {
   return (
     <div className="lobby">
       <section className="room-code" aria-label={t.roomCode}>
-        <strong className="code">{room.code}</strong>
+        <div className="code-line">
+          <strong className="code">{room.code}</strong>
+          {isHost && room.open !== undefined && (
+            <Segmented label={t.quickJoin} value={room.open ? 'open' : 'private'} disabled={suspended}
+              options={[{ value: 'private', label: t.privateRoom, picture: t.privateRoom }, { value: 'open', label: t.openRoom, picture: t.openRoom }]}
+              onChange={(v) => send({ type: 'setRoomOpen', open: v === 'open' })} />
+          )}
+        </div>
         <div className="invite">
           <button className="ghost" onClick={copy}>{copied ? t.copied : t.copy}</button>
           {share && <button className="ghost" onClick={() => share(room.code)}>{t.share}</button>}

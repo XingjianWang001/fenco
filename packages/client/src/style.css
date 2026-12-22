@@ -282,6 +282,9 @@ kbd {
   border: 1px solid var(--brass-lo);
   border-radius: 12px;
 }
+/* The host's private/open switch sits by the code it is about, quieter than it. */
+.code-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.code-line .segmented button { font-size: 14px; }
 .invite { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .qr { border-radius: var(--r-md); border: 1px solid var(--hairline); background: white; padding: 8px; cursor: zoom-out; }
 .roster { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }

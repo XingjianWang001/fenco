@@ -141,9 +141,11 @@ function handleIntent(socket: Socket, intent: ClientIntent): void {
     }
     case 'quickJoin': {
       if (inRoom) throw new ClientError('illegalIntent');
-      const waiting = pickQuickJoinRoom(rooms.values());
-      const room = waiting ?? newRoom();
-      room.open = true;
+      let room = pickQuickJoinRoom(rooms.values(), socket.data.removedFrom);
+      if (!room) {
+        room = newRoom();
+        room.open = true;
+      }
       enter(socket, room, room.addHuman(intent.name, socket.id));
       return;
     }
@@ -183,10 +185,15 @@ function handleIntent(socket: Socket, intent: ClientIntent): void {
     case 'removePlayer': {
       const room = currentRoom(socket);
       const removed = room.removePlayer(socket.data.playerId, intent.playerId);
-      if (!removed.isComputer) detach(io.sockets.sockets.get(removed.socketId), room.code, 'removed');
+      const theirs = io.sockets.sockets.get(removed.socketId); // a computer has none, nor has someone offline
+      if (!theirs) return;
+      detach(theirs, room.code, 'removed');
+      // Quick Join won't send this connection back here. A new connection forgets it, and the code still lets them in.
+      theirs.data.removedFrom = new Set(theirs.data.removedFrom).add(room.code);
       return;
     }
     case 'setOptions': return currentRoom(socket).setOptions(socket.data.playerId, intent.options);
+    case 'setRoomOpen': return currentRoom(socket).setOpen(socket.data.playerId, intent.open);
     case 'addComputer': return currentRoom(socket).addComputer(socket.data.playerId);
     case 'startGame': return currentRoom(socket).start(socket.data.playerId);
     case 'playTurn': return currentRoom(socket).playTurn(socket.data.playerId, intent.turn);

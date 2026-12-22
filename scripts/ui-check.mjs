@@ -369,6 +369,17 @@ async function main() {
   await click('^创建房间$');
   await waitFor('.room-code .code');
   const code = await text('.room-code .code');
+  // A created room starts private; once the host opens it, Quick Join brings a stranger here.
+  await waitFor('.room-code [aria-label="私密"][aria-checked="true"]');
+  await click('^公开$');
+  await waitFor('.room-code [aria-label="公开"][aria-checked="true"]');
+  const stranger = io(url, { transports: ['websocket'] });
+  sockets.push(stranger);
+  const sentTo = new Promise((res) => stranger.on('joined', (m) => res(m.roomCode)));
+  stranger.emit('intent', { type: 'quickJoin', name: 'Stranger' });
+  if ((await withTimeout(sentTo, STEP_TIMEOUT_MS, 'quick join')) !== code) throw new Error('quick join passed over the open room');
+  stranger.emit('intent', { type: 'leaveRoom' });
+  await withTimeout(new Promise((res) => stranger.on('left', res)), STEP_TIMEOUT_MS, 'stranger leaves');
   const bot = io(url, { transports: ['websocket'] });
   sockets.push(bot);
   bot.emit('intent', { type: 'joinRoom', roomCode: code, name: 'Bot' });

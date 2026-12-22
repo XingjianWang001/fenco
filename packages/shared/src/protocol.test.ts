@@ -30,6 +30,12 @@ describe('parseClientIntent', () => {
     expect(parseClientIntent('createRoom')).toBeNull();
   });
 
+  it('takes a yes or no for opening a room', () => {
+    expect(parseClientIntent({ type: 'setRoomOpen', open: false })).toEqual({ type: 'setRoomOpen', open: false });
+    expect(parseClientIntent({ type: 'setRoomOpen', open: 'yes' })).toBeNull();
+    expect(parseClientIntent({ type: 'setRoomOpen' })).toBeNull();
+  });
+
   it('takes a Pass and Play start with two to four seats and at least two humans', () => {
     const intent = { type: 'startLocal', humans: [true, false, true], options: { mode: 'center' } };
     expect(parseClientIntent(intent)).toEqual(intent);
