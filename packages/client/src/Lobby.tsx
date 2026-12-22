@@ -55,7 +55,7 @@ export function Lobby({ room, me, t, suspended, send }: LobbyProps) {
         <div className="code-line">
           <strong className="code">{room.code}</strong>
           {isHost && room.open !== undefined && (
-            <Segmented label={t.quickJoin} value={room.open ? 'open' : 'private'}
+            <Segmented label={t.quickJoin} value={room.open ? 'open' : 'private'} disabled={suspended}
               options={[{ value: 'private', label: t.privateRoom, picture: t.privateRoom }, { value: 'open', label: t.openRoom, picture: t.openRoom }]}
               onChange={(v) => send({ type: 'setRoomOpen', open: v === 'open' })} />
           )}
