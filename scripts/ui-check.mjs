@@ -76,7 +76,10 @@ async function startServer(serverEnv = {}) {
 
 async function startChrome() {
   profileDir = mkdtempSync(join(tmpdir(), 'fenco-ui-check-'));
-  const chrome = launch(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profileDir}`, '--no-first-run', 'about:blank'], {});
+  // On a current Linux, Chromium 87's page process never answers with its seccomp filter on (most likely the filter predates the clone3
+  // call that glibc 2.34+ makes). Only our own build is opened here, so go without that filter.
+  const linux = process.platform === 'linux' ? ['--disable-seccomp-filter-sandbox'] : [];
+  const chrome = launch(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profileDir}`, '--no-first-run', ...linux, 'about:blank'], {});
   let startupLog = '';
   chrome.stderr.on('data', chunk => { startupLog = (startupLog + chunk).slice(-4096); });
   // 端口 0 让 Chrome 自选端口，写在配置目录的 DevToolsActivePort 里
@@ -95,8 +98,14 @@ async function startChrome() {
     }
     if (!port) await sleep(100);
   }
-  const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
-  const ws = new WebSocket(targets.find((t) => t.type === 'page').webSocketDebuggerUrl);
+  // Chromium 87 writes the port some 50 ms before its page is listed
+  let page;
+  while (!page) {
+    page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page');
+    if (!page && Date.now() >= deadline) throw new Error(`超时：Chrome 页面\n${startupLog}`);
+    if (!page) await sleep(50);
+  }
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
   await withTimeout(new Promise((r) => ws.addEventListener('open', r)), STEP_TIMEOUT_MS, 'CDP 连接');
   let seq = 0;
   const pending = new Map();
@@ -202,7 +211,8 @@ async function main() {
     const tick = () => {
       const mine = !!document.querySelector('.controls.mine');
       if (!mine) left = true;
-      if (left && mine) return res(true);
+      // The board's key listener is attached after the paint that shows our turn; a key pressed before that is lost
+      if (left && mine) return requestAnimationFrame(() => setTimeout(() => res(true), 50));
       setTimeout(tick, 10);
     };
     tick();
