@@ -404,6 +404,40 @@ async function main() {
   await waitFor('dialog.confirm[open]');
   await evaluate(`[...document.querySelectorAll('dialog.confirm button')].find((b) => b.textContent === '离开').click()`);
   await waitFor('.masthead-title');
+  // An online duel: the bot walks out, so we win and can make the victory picture. Its SVG is painted with colours of its own,
+  // which the check in shot() can't see, so read the PNG: linen in its corner, maple in a square of the board.
+  await click('^多人$');
+  await waitFor('input');
+  await type('input', '木匠');
+  await click('^创建房间$');
+  await waitFor('.room-code .code');
+  const quitter = io(url, { transports: ['websocket'] });
+  sockets.push(quitter);
+  quitter.emit('intent', { type: 'joinRoom', roomCode: await text('.room-code .code'), name: 'Bot' });
+  await waitFor('.roster li:nth-child(2):not(.empty)');
+  await click('^开始');
+  await waitFor('.board');
+  if (await evaluate(`[...document.querySelectorAll('button')].some((b) => b.textContent === '战绩图')`)) throw new Error('a victory picture offered before anyone has won');
+  quitter.emit('intent', { type: 'leaveRoom' });
+  await waitFor('.prompt.verdict');
+  await click('^战绩图$');
+  await waitFor('.victory-frame img');
+  const picture = await evaluate(`(async () => {
+    const img = document.querySelector('.victory-frame img');
+    await img.decode();
+    const c = Object.assign(document.createElement('canvas'), { width: img.naturalWidth, height: img.naturalHeight });
+    c.getContext('2d').drawImage(img, 0, 0);
+    const at = (x, y) => [...c.getContext('2d').getImageData(x, y, 1, 1).data];
+    return { alt: img.alt, width: c.width, page: at(8, 8), square: at(132, 957) };
+  })()`);
+  const near = (got, want) => got.every((v, i) => Math.abs(v - [...want, 255][i]) <= 3);
+  if (picture.alt !== '木匠 获胜' || picture.width !== 1080 || !near(picture.page, [246, 239, 227]) || !near(picture.square, [217, 179, 133])) throw new Error(`unexpected victory picture: ${JSON.stringify(picture)}`);
+  await sleep(300);
+  await shot('7b-victory-picture');
+  await evaluate(`document.querySelector('.victory-head .icon-button').click()`);
+  await waitFor('.victory-dialog:not([open])');
+  await click('^离开$'); // the game is over, so nothing to confirm
+  await waitFor('.masthead-title');
   await click('^本机$');
   await waitFor('.local-roster');
   await click('^玩家 3/4$');

@@ -4,6 +4,7 @@ import { isNamed, type ClientIntent, type RoomView } from '@fenco/shared';
 import { Board, SEAT_COLORS } from './Board.tsx';
 import type { Strings } from './i18n.ts';
 import { wallOwners } from './log.ts';
+import { hasVictory } from './Victory.tsx';
 import { ArrowKeys, StepGlyph, WallGlyph, WallPip } from './Pictures.tsx';
 import { cellToModel, cellToView, nearestSlot, offBoard, pointTarget, wallToModel, wallToView } from './view.ts';
 
@@ -17,6 +18,7 @@ interface GameProps {
   /** A new value: the server refused the last intent. */
   refusal?: number;
   send: (intent: ClientIntent) => void;
+  onPicture: () => void;
 }
 
 /** A computer's name with its level, unless that is normal: "电脑 1 · 困难". */
@@ -47,7 +49,7 @@ export function viewpoint(room: RoomView, me: string): { view: number; acting: n
   return { view: mine, acting: mine >= 0 ? mine : null };
 }
 
-export function Game({ room, me, t, deadline, suspended, refusal, send }: GameProps) {
+export function Game({ room, me, t, deadline, suspended, refusal, send, onPicture }: GameProps) {
   const game = room.game!;
   const { view, acting } = viewpoint(room, me);
   const turns = view >= 0 ? game.sides[view] : 0;
@@ -56,7 +58,7 @@ export function Game({ room, me, t, deadline, suspended, refusal, send }: GamePr
     <div className="game">
       <Seats room={room} me={me} t={t} deadline={deadline} />
       {/* Keyed by the turn so a half-made move never survives into the next turn. */}
-      <Table key={`${room.gameNumber}:${game.turns}`} room={room} game={game} me={me} mySeat={acting} turns={turns} myTurn={myTurn} t={t} suspended={suspended} refusal={refusal} send={send} />
+      <Table key={`${room.gameNumber}:${game.turns}`} room={room} game={game} me={me} mySeat={acting} turns={turns} myTurn={myTurn} t={t} suspended={suspended} refusal={refusal} send={send} onPicture={onPicture} />
     </div>
   );
 }
@@ -116,6 +118,7 @@ interface TableProps extends Pick<GameProps, 'suspended' | 'refusal'> {
   myTurn: boolean;
   t: Strings;
   send: (intent: ClientIntent) => void;
+  onPicture: () => void;
 }
 
 type Dir = [number, number];
@@ -132,7 +135,7 @@ function boardKey(e: KeyboardEvent): boolean {
 }
 
 // No mode to pick: a tap on a lit square steps, a tap on a groove between squares places a wall, both at once.
-function Table({ room, game, me, mySeat, turns, myTurn, t, suspended, refusal, send }: TableProps) {
+function Table({ room, game, me, mySeat, turns, myTurn, t, suspended, refusal, send, onPicture }: TableProps) {
   const seat = mySeat ?? -1;
   const { size } = game;
   const destinations = useMemo(() => (myTurn ? legalMoves(game, seat) : []), [myTurn, game, seat]);
@@ -356,6 +359,7 @@ function Table({ room, game, me, mySeat, turns, myTurn, t, suspended, refusal, s
             {meInRoom.wantsRematch
               ? <span className="muted">{t.rematchWaiting}</span>
               : <button className="primary" disabled={suspended} onClick={() => send({ type: 'rematch' })}>{t.rematch}</button>}
+            {hasVictory(room, me) && <button className="default" onClick={onPicture}>{t.victory}</button>}
           </div>
         )}
       </section>

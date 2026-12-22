@@ -17,6 +17,9 @@ interface ToySdk {
   getUserProfile(): Promise<{ nickname?: unknown }>;
   share(req: { path: string }): Promise<void>;
   getQrCode(req: { path: string; size: number }): Promise<{ base64: string }>;
+  // The picture is a whole data:image/png;base64,… string: 2 MB at most to share, 5 MB for the album.
+  sharePicture(req: { base64Data: string }): Promise<void>;
+  saveImageToAlbum(req: { base64Data: string; hintMsg?: string }): Promise<unknown>;
   onContainerChange(listener: (state: ToyContainerState) => void): () => void;
   getContainerState(): Promise<ToyContainerState>;
 }
@@ -69,6 +72,21 @@ export async function toyQrCode(sdk = window.toy): Promise<((roomCode: string) =
     };
   } catch {
     return null;
+  }
+}
+
+/** What the Bilibili app can do with a picture (a data URL). Only the app supports either; a browser gets neither, and a Toy page
+ *  opened on its own doesn't ask, as the SDK would wait 10 s there for a Bilibili page around it to answer. */
+export async function toyPicture(sdk: Pick<ToySdk, 'isSupport' | 'sharePicture' | 'saveImageToAlbum'> | undefined = window.parent !== window ? window.toy : undefined): Promise<{ share?: (image: string) => Promise<unknown>; save?: (image: string) => Promise<unknown> }> {
+  try {
+    if (!sdk) return {};
+    const [share, save] = await Promise.all([sdk.isSupport('sharePicture'), sdk.isSupport('saveImageToAlbum')]);
+    return {
+      ...(share && { share: (image: string) => sdk.sharePicture({ base64Data: image }) }),
+      ...(save && { save: (image: string) => sdk.saveImageToAlbum({ base64Data: image, hintMsg: '保存战绩图需要相册权限' }) }),
+    };
+  } catch {
+    return {};
   }
 }
 
