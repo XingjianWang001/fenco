@@ -12,6 +12,10 @@ interface GameProps {
   me: string;
   t: Strings;
   deadline: number | null;
+  /** Offline, or not yet back in the seat: nothing can be played. */
+  suspended: boolean;
+  /** A new value: the server refused the last intent. */
+  refusal?: number;
   send: (intent: ClientIntent) => void;
 }
 
@@ -43,7 +47,7 @@ export function viewpoint(room: RoomView, me: string): { view: number; acting: n
   return { view: mine, acting: mine >= 0 ? mine : null };
 }
 
-export function Game({ room, me, t, deadline, send }: GameProps) {
+export function Game({ room, me, t, deadline, suspended, refusal, send }: GameProps) {
   const game = room.game!;
   const { view, acting } = viewpoint(room, me);
   const turns = view >= 0 ? game.sides[view] : 0;
@@ -52,7 +56,7 @@ export function Game({ room, me, t, deadline, send }: GameProps) {
     <div className="game">
       <Seats room={room} me={me} t={t} deadline={deadline} />
       {/* Keyed by the turn so a half-made move never survives into the next turn. */}
-      <Table key={`${room.gameNumber}:${game.turns}`} room={room} game={game} me={me} mySeat={acting} turns={turns} myTurn={myTurn} t={t} send={send} />
+      <Table key={`${room.gameNumber}:${game.turns}`} room={room} game={game} me={me} mySeat={acting} turns={turns} myTurn={myTurn} t={t} suspended={suspended} refusal={refusal} send={send} />
     </div>
   );
 }
@@ -103,7 +107,7 @@ function Countdown({ deadline, mine }: { deadline: number; mine: boolean }) {
   return <span className={`countdown${mine ? ' mine' : ''}${mine && s <= 10 ? ' urgent' : ''}`} role="timer">{s}s</span>;
 }
 
-interface TableProps {
+interface TableProps extends Pick<GameProps, 'suspended' | 'refusal'> {
   room: RoomView;
   game: GameState;
   me: string;
@@ -128,7 +132,7 @@ function boardKey(e: KeyboardEvent): boolean {
 }
 
 // No mode to pick: a tap on a lit square steps, a tap on a groove between squares places a wall, both at once.
-function Table({ room, game, me, mySeat, turns, myTurn, t, send }: TableProps) {
+function Table({ room, game, me, mySeat, turns, myTurn, t, suspended, refusal, send }: TableProps) {
   const seat = mySeat ?? -1;
   const { size } = game;
   const destinations = useMemo(() => (myTurn ? legalMoves(game, seat) : []), [myTurn, game, seat]);
@@ -145,7 +149,7 @@ function Table({ room, game, me, mySeat, turns, myTurn, t, send }: TableProps) {
   const [held, setHeld] = useState<'on' | 'off' | null>(null); // where that wall is: on the board, or dragged off to cancel
   const [heldByTouch, setHeldByTouch] = useState(false); // a finger holds it, so a second finger turns it (else R)
 
-  const live = myTurn && !sent;
+  const live = myTurn && !sent && !suspended;
   const wallLegal = wall !== null && wallError(game, seat, wall) === null;
   const isDestination = (p: Pos) => destinations.some((d) => d.x === p.x && d.y === p.y);
 
@@ -228,12 +232,25 @@ function Table({ room, game, me, mySeat, turns, myTurn, t, send }: TableProps) {
     setWall(null);
   };
 
+  // A turn the server refused, or that was lost with the connection, is taken back so it can be played again. (One that
+  // did arrive starts a new turn, and with it a new Table.)
+  const putBack = () => {
+    dragging.current = null;
+    setSent(false);
+    setMove(null);
+    setWall(null);
+    setHeld(null);
+    setJump(null);
+    setKeyWall(false);
+  };
+  useEffect(() => { if (suspended || refusal !== undefined) putBack(); }, [suspended, refusal]);
+
   // No step and no wall: nothing to choose, so the turn passes by itself after the prompt has been seen.
   useEffect(() => {
-    if (!passOnly) return;
+    if (!passOnly || !live) return;
     const id = setTimeout(() => play({ type: 'pass' }), 1500);
     return () => clearTimeout(id);
-  }, [passOnly]);
+  }, [passOnly, live]);
 
   const stepKey = (d: Dir) => {
     const from = cellToView(game.pawns[seat]!, size, turns);
@@ -295,6 +312,7 @@ function Table({ room, game, me, mySeat, turns, myTurn, t, send }: TableProps) {
   const winner = game.winner;
   let prompt: string;
   if (winner !== null) prompt = winner === mySeat && !room.local ? t.youWin : t.wins(seatName(room, winner, me, t));
+  else if (suspended) prompt = t.waitingConnection;
   else if (!myTurn) prompt = (room.seats[game.turn]?.isComputer ? t.thinkingFor : t.waitingFor)(seatName(room, game.turn, me, t));
   else if (passOnly) prompt = t.passing;
   else if (sent) prompt = t.sending;
@@ -337,7 +355,7 @@ function Table({ room, game, me, mySeat, turns, myTurn, t, send }: TableProps) {
           <div className="control-row">
             {meInRoom.wantsRematch
               ? <span className="muted">{t.rematchWaiting}</span>
-              : <button className="primary" onClick={() => send({ type: 'rematch' })}>{t.rematch}</button>}
+              : <button className="primary" disabled={suspended} onClick={() => send({ type: 'rematch' })}>{t.rematch}</button>}
           </div>
         )}
       </section>

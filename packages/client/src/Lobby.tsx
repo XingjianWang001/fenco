@@ -11,10 +11,12 @@ interface LobbyProps {
   room: RoomView;
   me: string;
   t: Strings;
+  /** Offline, or not yet back in the seat: only what needs no server works. */
+  suspended: boolean;
   send: (intent: ClientIntent) => void;
 }
 
-export function Lobby({ room, me, t, send }: LobbyProps) {
+export function Lobby({ room, me, t, suspended, send }: LobbyProps) {
   const isHost = room.hostId === me;
   const host = room.players.find((p) => p.id === room.hostId);
   const [copied, setCopied] = useState(false);
@@ -76,14 +78,14 @@ export function Lobby({ room, me, t, send }: LobbyProps) {
             {!p.connected && <span className="tag">{t.offline}</span>}
             {p.score > 0 && <span className="muted">{t.score(p.score)}</span>}
             {isHost && p.id !== me && (
-              <button className="icon-button" aria-label={t.remove(name(p))} title={t.remove(name(p))} onClick={() => send({ type: 'removePlayer', playerId: p.id })}><Icon name="close" /></button>
+              <button className="icon-button" aria-label={t.remove(name(p))} title={t.remove(name(p))} disabled={suspended} onClick={() => send({ type: 'removePlayer', playerId: p.id })}><Icon name="close" /></button>
             )}
           </li>
         ))}
         {Array.from({ length: empty }, (_, i) => (
           <li key={`empty${i}`} className="empty">
             {isHost && i === 0
-              ? <button className="add" aria-label={t.addComputer} onClick={() => send({ type: 'addComputer' })}><Icon name="plus" />{t.computerSlot}</button>
+              ? <button className="add" aria-label={t.addComputer} disabled={suspended} onClick={() => send({ type: 'addComputer' })}><Icon name="plus" />{t.computerSlot}</button>
               : <span className={`swatch seat-${SEAT_COLORS[room.players.length + i]} vacant`} aria-hidden="true" />}
           </li>
         ))}
@@ -93,12 +95,12 @@ export function Lobby({ room, me, t, send }: LobbyProps) {
         {isHost ? (
           <>
             {room.players.length >= 3 && (
-              <Segmented label={t.mode} value={room.options.mode} options={goalOptions(t)} onChange={(mode) => send({ type: 'setOptions', options: { ...room.options, mode } })} />
+              <Segmented label={t.mode} value={room.options.mode} options={goalOptions(t)} disabled={suspended} onChange={(mode) => send({ type: 'setOptions', options: { ...room.options, mode } })} />
             )}
             {room.players.some((p) => p.isComputer) && (
-              <Difficulty t={t} players={room.players.length} options={room.options} onChange={(options) => send({ type: 'setOptions', options })} />
+              <Difficulty t={t} players={room.players.length} options={room.options} disabled={suspended} onChange={(options) => send({ type: 'setOptions', options })} />
             )}
-            <button className="primary big start" disabled={!enough} onClick={() => send({ type: 'startGame' })}>
+            <button className="primary big start" disabled={!enough || suspended} onClick={() => send({ type: 'startGame' })}>
               <span className={enough ? '' : 'hidden'}>{t.start}</span>
               <span className={enough ? 'hidden' : ''}>{t.tooFew}</span>
             </button>
