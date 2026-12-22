@@ -76,8 +76,8 @@ async function startServer(serverEnv = {}) {
 
 async function startChrome() {
   profileDir = mkdtempSync(join(tmpdir(), 'fenco-ui-check-'));
-  // Chromium before 92 kills its own page process on a newer Linux: its seccomp filter doesn't know the clone3 call glibc 2.34+ makes,
-  // and the page then never answers. Only our own build is opened here, so go without that filter.
+  // On a current Linux, Chromium 87's page process never answers with its seccomp filter on (most likely the filter predates the clone3
+  // call that glibc 2.34+ makes). Only our own build is opened here, so go without that filter.
   const linux = process.platform === 'linux' ? ['--disable-seccomp-filter-sandbox'] : [];
   const chrome = launch(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profileDir}`, '--no-first-run', ...linux, 'about:blank'], {});
   let startupLog = '';
