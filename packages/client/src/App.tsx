@@ -16,6 +16,7 @@ import { createSeat } from './seat.ts';
 import { connect, onMessage, send as sendIntent } from './socket.ts';
 import { hasVictory, Victory } from './Victory.tsx';
 import { playMove, playTurn, playWall, playWin, setSoundOn, soundOn } from './sound.ts';
+import { ownClock, TurnClock, useTitle } from './turnAlert.tsx';
 
 // On the entry page a short drop needs no word. In a room it is said at once, because the controls stop working.
 const OFFLINE_NOTICE_MS = 2000;
@@ -75,10 +76,11 @@ export function App() {
     setConfirmLeave(false);
   };
 
+  const clock = ownClock(room, me, deadline);
+  useTitle(!TOY && locale === 'zh' ? `${t.title} Fenco` : t.title, clock === null ? null : `${t.yourTurn} · ${t.title}`);
   useEffect(() => {
-    document.title = TOY ? t.title : `${t.title}${locale === 'zh' ? ' Fenco' : ''}`;
     document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
-  }, [locale, t.title]);
+  }, [locale]);
 
   useEffect(() => void followToySafeArea(), []);
 
@@ -239,10 +241,10 @@ export function App() {
           <button className="default" onClick={leaveNow}>{t.leave}</button>
         </div>
       </Dialog>
-      <RulesDialog open={rulesOpen} onClose={() => setRulesOpen(false)} t={t} />
+      <RulesDialog open={rulesOpen} onClose={() => setRulesOpen(false)} t={t} clock={clock} />
       <Dialog open={logOpen && inGame} onClose={() => setLogOpen(false)} className="replay">
         {/* Mounted only while open, so it always opens on the latest turn. */}
-        {logOpen && room?.game && me && <Replay room={room} me={me} t={t} onClose={() => setLogOpen(false)} />}
+        {logOpen && room?.game && me && <Replay room={room} me={me} t={t} clock={clock} onClose={() => setLogOpen(false)} />}
       </Dialog>
       <Dialog open={showPicture} onClose={() => setPictureOpen(false)} className="victory-dialog">
         {showPicture && <Victory room={room!} t={t} onClose={() => setPictureOpen(false)} />}
@@ -267,7 +269,7 @@ function cue(before: RoomView | null, after: RoomView, me: string | null): void 
 }
 
 // Each rule is a picture of the board first; the line under it only says what the picture can't.
-function RulesDialog({ open, onClose, t }: { open: boolean; onClose: () => void; t: ReturnType<typeof strings> }) {
+function RulesDialog({ open, onClose, t, clock }: { open: boolean; onClose: () => void; t: ReturnType<typeof strings>; clock: number | null }) {
   const r = t.ruleLines;
   const rows: [string, React.ReactNode][] = [
     [r.turn, <>
@@ -287,7 +289,10 @@ function RulesDialog({ open, onClose, t }: { open: boolean; onClose: () => void;
   ];
   return (
     <Dialog open={open} onClose={onClose} className="rules">
-      <h2>{t.rulesTitle}</h2>
+      <div className="rules-head">
+        <h2>{t.rulesTitle}</h2>
+        <TurnClock clock={open ? clock : null} t={t} />
+      </div>
       <ul>
         {rows.map(([line, picture]) => (
           <li key={line}>

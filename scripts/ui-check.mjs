@@ -343,6 +343,11 @@ async function main() {
   const labels = await evaluate(`[...document.querySelectorAll('.filmstrip .log-board')].map((b) => b.getAttribute('aria-label'))`);
   if (labels.length !== 6 || !labels[0].includes('你') || !labels[2].includes('墙')) throw new Error(`unexpected game record: ${JSON.stringify(labels)}`);
   await expectCount('6/6', 'opens on the latest turn');
+  // It covers the seats, so it carries your running clock; and a hidden tab calls you back by its title.
+  if (!/^轮到你\d+s$/.test(await text('dialog.replay .countdown'))) throw new Error(`no clock of yours in the replay, saw "${await text('dialog.replay .countdown')}"`);
+  const hideTab = (hidden) => evaluate(`(Object.defineProperty(document, 'hidden', { configurable: true, value: ${hidden} }), document.dispatchEvent(new Event('visibilitychange')), document.title)`);
+  const titles = [await hideTab(true), await hideTab(false)];
+  if (titles.join() !== '轮到你 · 封锁棋,封锁棋 Fenco') throw new Error(`unexpected tab titles while hidden, then shown: ${titles}`);
   for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
   await expectCount('5/6', 'left arrow right after opening');
   await click('^上一步$');
