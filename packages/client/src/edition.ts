@@ -75,8 +75,9 @@ export async function toyQrCode(sdk = window.toy): Promise<((roomCode: string) =
   }
 }
 
-/** What the Bilibili app can do with a picture (a data URL). Only the app supports either; a browser gets neither. */
-export async function toyPicture(sdk: Pick<ToySdk, 'isSupport' | 'sharePicture' | 'saveImageToAlbum'> | undefined = window.toy): Promise<{ share?: (image: string) => Promise<unknown>; save?: (image: string) => Promise<unknown> }> {
+/** What the Bilibili app can do with a picture (a data URL). Only the app supports either; a browser gets neither, and a Toy page
+ *  opened on its own doesn't ask, as the SDK would wait 10 s there for a Bilibili page around it to answer. */
+export async function toyPicture(sdk: Pick<ToySdk, 'isSupport' | 'sharePicture' | 'saveImageToAlbum'> | undefined = window.parent !== window ? window.toy : undefined): Promise<{ share?: (image: string) => Promise<unknown>; save?: (image: string) => Promise<unknown> }> {
   try {
     if (!sdk) return {};
     const [share, save] = await Promise.all([sdk.isSupport('sharePicture'), sdk.isSupport('saveImageToAlbum')]);
