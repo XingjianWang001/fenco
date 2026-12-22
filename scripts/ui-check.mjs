@@ -69,7 +69,7 @@ async function startServer(serverEnv = {}) {
   let log = '';
   server.stdout.on('data', (d) => (log += d));
   server.stderr.on('data', (d) => (log += d));
-  const url = `http://localhost:${port}`;
+  const url = `http://127.0.0.1:${port}`; // not localhost: there engine.io ignores the browser going offline
   await withTimeout((async () => { for (;;) { try { if ((await fetch(url)).ok) return; } catch {} await sleep(200); } })(), 20_000, `服务端启动\n${log}`);
   return { url };
 }
@@ -214,6 +214,16 @@ async function main() {
     throw e;
   });
 
+  // Cut off during your own turn: the board says so and waits, then the same turn is there to play
+  const offline = (on) => cdp('Network.emulateNetworkConditions', { offline: on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await cdp('Network.enable');
+  await waitFor('.destination');
+  await offline(true);
+  await waitFor('.notice');
+  if (await evaluate(`!!document.querySelector('.board .destination')`)) throw new Error('a step is offered while offline');
+  await shot('3b-offline');
+  await offline(false);
+
   // Turn 1: tapping a lit square steps at once
   await waitFor('.destination');
   await watchTurn();
@@ -232,6 +242,7 @@ async function main() {
       while (!(await evaluate(`!document.querySelector('.board .wall.preview') && !!document.querySelector('.board .destination')`))) await sleep(100);
     })(), STEP_TIMEOUT_MS, 'held wall put back');
   };
+  await sleep(100); // the page listens for keys a frame after the turn shows
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86 });
   await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86 });
   await waitFor('.board .wall.preview');
