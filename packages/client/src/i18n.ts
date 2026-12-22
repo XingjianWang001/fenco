@@ -61,6 +61,7 @@ const zh = {
   passing: '无路可走，跳过',
   pickJumpSide: '跳向哪边？',
   sending: '已落子',
+  waitingConnection: '等待重连',
   step: '走',
   wall: '放墙',
   keyMove: '移动',
@@ -97,6 +98,12 @@ const zh = {
   stepOf: (n: number, total: number) => `第 ${n} 步，共 ${total} 步`,
   updating: '游戏正在更新，请稍后再来。',
   offlineNotice: '连接中断，正在重连…',
+  notices: {
+    removed: '房主把你移出了房间',
+    replaced: '你在另一个页面进入了这局，这里已退出',
+    seatGone: '回不到原来的座位了：离线太久，或房间已关闭',
+    retryEntry: '刚才断线了，请再试一次',
+  },
   errors: {
     roomNotFound: '房间不存在或已结束',
     roomFull: '房间已满',
@@ -179,6 +186,7 @@ const en: Strings = {
   passing: 'No move left, passing',
   pickJumpSide: 'Which side?',
   sending: 'Played',
+  waitingConnection: 'Waiting to reconnect',
   step: 'Step',
   wall: 'Wall',
   keyMove: 'move',
@@ -215,6 +223,12 @@ const en: Strings = {
   stepOf: (n, total) => `Turn ${n} of ${total}`,
   updating: 'The game is updating. Please come back shortly.',
   offlineNotice: 'Connection lost, reconnecting…',
+  notices: {
+    removed: 'The host removed you from the room',
+    replaced: 'You opened this room on another page, so this one left it',
+    seatGone: 'Your seat is gone: offline too long, or the room has closed',
+    retryEntry: 'The connection dropped, please try again',
+  },
   errors: {
     roomNotFound: 'That room does not exist or has ended',
     roomFull: 'The room is full',

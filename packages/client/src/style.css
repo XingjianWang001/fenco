@@ -163,6 +163,7 @@ input:focus { outline: none; border-color: var(--brass-lo); box-shadow: 0 0 0 3p
 .code-input { min-width: 0; font-weight: 700; letter-spacing: 0.3em; text-transform: uppercase; }
 .code-input::placeholder { font-weight: 400; letter-spacing: normal; }
 .code-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 12px; }
+.field-error { margin: 0; color: var(--error); font-size: 14px; }
 
 .segmented {
   display: flex;
