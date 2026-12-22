@@ -6,6 +6,7 @@ import { seatName, viewpoint } from './Game.tsx';
 import type { Strings } from './i18n.ts';
 import { entryLine, recordText, replay, stateAt, wallKey, wallOwners, type Frame } from './log.ts';
 import { GAP, Icon } from './Pictures.tsx';
+import { TurnClock } from './turnAlert.tsx';
 import { cellToView, wallToView } from './view.ts';
 
 /** One turn a second while playing, the pace the computer plays at. */
@@ -14,7 +15,7 @@ const STEP_MS = 900;
 /** The replay: the game so far on the full board, seen from your chair, stepped through or played back,
  *  with every turn as a little board underneath to jump to, and the whole record to copy as text.
  *  Index n shows the board before turn n+1: 0 is the start, the last is the game as it stands. */
-export function Replay({ room, me, t, onClose }: { room: RoomView; me: string; t: Strings; onClose: () => void }) {
+export function Replay({ room, me, t, clock, onClose }: { room: RoomView; me: string; t: Strings; clock: number | null; onClose: () => void }) {
   const game = room.game!;
   const log = room.log ?? []; // a server from before the record sends none
   const { view } = viewpoint(room, me);
@@ -88,6 +89,7 @@ export function Replay({ room, me, t, onClose }: { room: RoomView; me: string; t
     <div className="replay-body" onKeyDown={onKey} tabIndex={-1} ref={(el) => el?.setAttribute('autofocus', '')}>
       <div className="replay-head">
         <h2>{t.log}</h2>
+        <TurnClock clock={clock} t={t} />
         <button className="ghost" onClick={copy} disabled={!n}>{copied ? t.copied : t.copyRecord}</button>
         <button className="icon-button" aria-label={t.back} title={t.back} onClick={onClose}><Icon name="close" /></button>
       </div>

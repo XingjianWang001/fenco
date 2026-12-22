@@ -10,6 +10,7 @@ import { Replay } from './Log.tsx';
 import { GoalPicture, Icon, Mini } from './Pictures.tsx';
 import { connect, onMessage, send as sendIntent, SESSION_KEY, SESSION_TTL_MS, store, stored, type Session } from './socket.ts';
 import { playMove, playTurn, playWall, playWin, setSoundOn, soundOn } from './sound.ts';
+import { ownClock, TurnClock, useTitle } from './turnAlert.tsx';
 
 export function App() {
   const [locale, setLocale] = useState<Locale>(initialLocale);
@@ -30,10 +31,11 @@ export function App() {
   const meRef = useRef<string | null>(null);
   const linkCode = useMemo(() => new URLSearchParams(window.location.search).get('room')?.toUpperCase() ?? null, []);
 
+  const clock = ownClock(room, me, deadline);
+  useTitle(!TOY && locale === 'zh' ? `${t.title} Fenco` : t.title, clock === null ? null : `${t.yourTurn} · ${t.title}`);
   useEffect(() => {
-    document.title = TOY ? t.title : `${t.title}${locale === 'zh' ? ' Fenco' : ''}`;
     document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
-  }, [locale, t.title]);
+  }, [locale]);
 
   useEffect(() => void followToySafeArea(), []);
 
@@ -162,10 +164,10 @@ export function App() {
           <button className="default" onClick={() => { setConfirmLeave(false); send({ type: 'leaveRoom' }); }}>{t.leave}</button>
         </div>
       </Dialog>
-      <RulesDialog open={rulesOpen} onClose={() => setRulesOpen(false)} t={t} />
+      <RulesDialog open={rulesOpen} onClose={() => setRulesOpen(false)} t={t} clock={clock} />
       <Dialog open={logOpen && inGame} onClose={() => setLogOpen(false)} className="replay">
         {/* Mounted only while open, so it always opens on the latest turn. */}
-        {logOpen && room?.game && me && <Replay room={room} me={me} t={t} onClose={() => setLogOpen(false)} />}
+        {logOpen && room?.game && me && <Replay room={room} me={me} t={t} clock={clock} onClose={() => setLogOpen(false)} />}
       </Dialog>
     </div>
   );
@@ -187,7 +189,7 @@ function cue(before: RoomView | null, after: RoomView, me: string | null): void 
 }
 
 // Each rule is a picture of the board first; the line under it only says what the picture can't.
-function RulesDialog({ open, onClose, t }: { open: boolean; onClose: () => void; t: ReturnType<typeof strings> }) {
+function RulesDialog({ open, onClose, t, clock }: { open: boolean; onClose: () => void; t: ReturnType<typeof strings>; clock: number | null }) {
   const r = t.ruleLines;
   const rows: [string, React.ReactNode][] = [
     [r.turn, <>
@@ -207,7 +209,10 @@ function RulesDialog({ open, onClose, t }: { open: boolean; onClose: () => void;
   ];
   return (
     <Dialog open={open} onClose={onClose} className="rules">
-      <h2>{t.rulesTitle}</h2>
+      <div className="rules-head">
+        <h2>{t.rulesTitle}</h2>
+        <TurnClock clock={open ? clock : null} t={t} />
+      </div>
       <ul>
         {rows.map(([line, picture]) => (
           <li key={line}>

@@ -93,14 +93,15 @@ function Thinking({ t }: { t: Strings }) {
   );
 }
 
-function Countdown({ deadline, mine }: { deadline: number; mine: boolean }) {
+/** `words` go before the seconds where no seat says whose clock it is. */
+export function Countdown({ deadline, mine, words }: { deadline: number; mine: boolean; words?: string }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(id);
   }, []);
   const s = Math.max(0, Math.ceil((deadline - now) / 1000));
-  return <span className={`countdown${mine ? ' mine' : ''}${mine && s <= 10 ? ' urgent' : ''}`} role="timer">{s}s</span>;
+  return <span className={`countdown${mine ? ' mine' : ''}${mine && s <= 10 ? ' urgent' : ''}`} role="timer">{words && <span className="countdown-words">{words}</span>}{s}s</span>;
 }
 
 interface TableProps {

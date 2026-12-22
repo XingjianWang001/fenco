@@ -441,7 +441,13 @@ dialog.panel {
 }
 dialog.panel[open] { animation: rise 260ms var(--ease-out); }
 dialog::backdrop { background: oklch(0.3 0.04 55 / 0.45); backdrop-filter: blur(4px); }
-dialog.rules h2 { font-family: var(--serif); font-size: 22px; font-weight: 600; margin: 0 0 12px; }
+/* Your clock in a dialog over the table: a walnut chip, the colour of the seat to move, dropped into the heading row. */
+dialog .countdown.mine { display: inline-flex; gap: 6px; padding: 0 10px; border-radius: 13px; line-height: 26px; white-space: nowrap; background: var(--walnut); color: var(--paper); animation: drop 260ms var(--ease-out); }
+dialog .countdown.urgent { background: var(--error); }
+/* The heading stays put while the rules scroll, and the clock with it. The top padding is its own, so nothing shows above it. */
+dialog.rules { padding-top: 0; }
+.rules-head { position: sticky; top: -8px; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: 24px 0 12px; background: var(--paper); }
+dialog.rules h2 { font-family: var(--serif); font-size: 22px; font-weight: 600; margin: 0; }
 dialog.rules ul { list-style: none; padding: 0; margin: 0 0 20px; display: flex; flex-direction: column; gap: 20px; }
 dialog.rules li { display: grid; grid-template-columns: 140px 1fr; align-items: center; gap: 16px; }
 dialog.rules li p { margin: 0; font-size: 15px; line-height: 1.6; }
@@ -509,7 +515,11 @@ dialog.confirm p { margin: 0 0 16px; line-height: 1.6; }
   .filmstrip { margin-inline: -16px; padding-inline: 16px; }
   .replay-body { min-height: 100%; }
   .replay-now { margin-top: auto; } /* the board at the top, everything you press together at the bottom, under the thumb */
-  dialog.rules { width: 100vw; max-width: 100vw; height: 100vh; height: 100dvh; max-height: 100vh; max-height: 100dvh; border-radius: 0; padding: calc(24px + var(--safe-top)) calc(20px + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(20px + var(--safe-left)); }
+  dialog.rules { width: 100vw; max-width: 100vw; height: 100vh; height: 100dvh; max-height: 100vh; max-height: 100dvh; border-radius: 0; padding: 0 calc(20px + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(20px + var(--safe-left)); }
+  .rules-head { padding-top: calc(24px + var(--safe-top)); }
+}
+@media (max-width: 389px) {
+  :lang(en) .replay-head .countdown-words { display: none; } /* the English heading row has room for the seconds only */
 }
 @media (max-width: 420px) {
   .seats { grid-template-columns: 1fr 1fr; }
@@ -518,7 +528,7 @@ dialog.confirm p { margin: 0 0 16px; line-height: 1.6; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 120ms !important; animation-delay: 0ms !important; transition-duration: 0ms !important; }
-  .masthead-title, .entry-mark, .entry-form, .mark-wall, dialog.panel[open] { animation-name: fade !important; }
+  .masthead-title, .entry-mark, .entry-form, .mark-wall, dialog.panel[open], dialog .countdown { animation-name: fade !important; }
   @keyframes fade { from { opacity: 0; } }
   .thinking-dots i { animation: none !important; opacity: 0.6; } /* a 120ms loop would flicker */
 }
