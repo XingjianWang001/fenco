@@ -1,16 +1,24 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
 import { VERSION_MISMATCH, type ClientIntent, type ErrorCode, type Options, type RoomView } from '@fenco/shared';
 import { useBackGuard } from './backGuard.ts';
 import { followToySafeArea, TOY, toyNickname } from './edition.ts';
-import { Entry, FilingFooter, type Filing } from './Entry.tsx';
+import { cleanCode, Entry, FilingFooter, type Filing } from './Entry.tsx';
+import { createEntryRequests } from './entryRequests.ts';
 import { Game } from './Game.tsx';
-import { initialLocale, saveLocale, strings, type Locale } from './i18n.ts';
+import { initialLocale, saveLocale, strings, type Locale, type Strings } from './i18n.ts';
 import { Lobby } from './Lobby.tsx';
 import { Replay } from './Log.tsx';
+import { useAutoDismiss } from './notice.ts';
 import { GoalPicture, Icon, Mini } from './Pictures.tsx';
-import { connect, onMessage, send as sendIntent, SESSION_KEY, SESSION_TTL_MS, store, stored, type Session } from './socket.ts';
+import { createSeat } from './seat.ts';
+import { connect, onMessage, send as sendIntent } from './socket.ts';
 import { playMove, playTurn, playWall, playWin, setSoundOn, soundOn } from './sound.ts';
+
+// On the entry page a short drop needs no word. In a room it is said at once, because the controls stop working.
+const OFFLINE_NOTICE_MS = 2000;
+
+type Message = { error: ErrorCode } | { notice: keyof Strings['notices'] };
 
 export function App() {
   const [locale, setLocale] = useState<Locale>(initialLocale);
@@ -18,8 +26,13 @@ export function App() {
   const [room, setRoom] = useState<RoomView | null>(null);
   const [me, setMe] = useState<string | null>(null);
   const [deadline, setDeadline] = useState<number | null>(null);
-  const [error, setError] = useState<ErrorCode | null>(null);
-  const [connected, setConnected] = useState(true);
+  const [message, setMessage] = useState<({ id: number } & Message) | null>(null);
+  const messageId = useRef(0);
+  const say = (m: Message) => setMessage({ id: ++messageId.current, ...m });
+  useAutoDismiss(message, () => setMessage(null));
+  const [offline, setOffline] = useState(false);
+  const [synced, setSynced] = useState(true); // false from a drop until the server has sent the room again
+  const suspended = room !== null && !synced;
   const [updating, setUpdating] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
@@ -29,7 +42,35 @@ export function App() {
   const socketRef = useRef<Socket | null>(null);
   const previous = useRef<RoomView | null>(null);
   const meRef = useRef<string | null>(null);
-  const linkCode = useMemo(() => new URLSearchParams(window.location.search).get('room')?.toUpperCase() ?? null, []);
+  const [linkCode, setLinkCode] = useState(() => cleanCode(new URLSearchParams(window.location.search).get('room') ?? '') || null);
+  const [missingRoom, setMissingRoom] = useState<string | null>(null); // the code just tried that leads nowhere
+  const [seat] = useState(() => createSeat(linkCode));
+  const [entryBusy, setEntryBusy] = useState(() => seat.rejoin() !== null);
+  const [entry] = useState(() => createEntryRequests(entryBusy, (intent) => sendIntent(socketRef.current!, intent), (busy) => {
+    setEntryBusy(busy);
+    if (!busy) return;
+    setMessage(null);
+    setMissingRoom(null);
+  }));
+  // The seat just left, until the server confirms: what it still says about that room is ignored, and if the connection
+  // drops first the seat is handed back on the next one, so the others need not wait out the grace period.
+  const leftSeat = useRef<ReturnType<typeof seat.rejoin>>(null);
+  // The invite link has done its work; kept in the address it would lead a later refresh back to that room.
+  const dropLink = () => {
+    setLinkCode(null);
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('room')) return;
+    url.searchParams.delete('room');
+    history.replaceState(history.state, '', url.href);
+  };
+  const leaveLocally = () => {
+    previous.current = null;
+    meRef.current = null;
+    setRoom(null);
+    setMe(null);
+    setDeadline(null);
+    setConfirmLeave(false);
+  };
 
   useEffect(() => {
     document.title = TOY ? t.title : `${t.title}${locale === 'zh' ? ' Fenco' : ''}`;
@@ -48,85 +89,106 @@ export function App() {
   useEffect(() => {
     const socket = connect();
     socketRef.current = socket;
+    let offlineTimer = setTimeout(() => setOffline(true), OFFLINE_NOTICE_MS); // the first connection counts too
     socket.on('connect', () => {
-      setConnected(true);
-      // Back into your own seat after a refresh or a dropped connection.
-      const session = stored<Session>(SESSION_KEY);
-      if (session && Date.now() - session.at < SESSION_TTL_MS) {
-        sendIntent(socket, { type: 'joinRoom', roomCode: session.roomCode, name: '-', playerId: session.playerId, secret: session.secret });
+      clearTimeout(offlineTimer);
+      setOffline(false);
+      if (leftSeat.current) {
+        sendIntent(socket, leftSeat.current);
+        sendIntent(socket, { type: 'leaveRoom' });
       }
+      entry.connected(seat.rejoin()); // back into your own seat after a refresh or a dropped connection
     });
-    socket.on('disconnect', () => setConnected(false));
+    socket.on('disconnect', () => {
+      clearTimeout(offlineTimer);
+      offlineTimer = setTimeout(() => setOffline(true), OFFLINE_NOTICE_MS);
+      setSynced(false);
+      setDeadline(null); // the server may have stopped the clock
+      if (entry.disconnected()) say({ notice: 'retryEntry' });
+    });
     socket.on('connect_error', (e) => {
       if (e.message === VERSION_MISMATCH) setUpdating(true);
-      setConnected(false);
     });
     const off = onMessage(socket, (msg) => {
+      if (leftSeat.current) {
+        if (msg.type === 'left') leftSeat.current = null;
+        return;
+      }
       switch (msg.type) {
         case 'joined':
           meRef.current = msg.playerId;
           setMe(msg.playerId);
-          store(SESSION_KEY, { roomCode: msg.roomCode, playerId: msg.playerId, secret: msg.secret, at: Date.now() } satisfies Session);
-          setError(null);
+          seat.take({ roomCode: msg.roomCode, playerId: msg.playerId, secret: msg.secret });
+          dropLink();
+          setMessage(null);
           break;
         case 'room': {
           const r = msg.room;
+          entry.finish();
+          setSynced(true);
           cue(previous.current, r, meRef.current);
           previous.current = r;
           setRoom(r);
           setDeadline(r.remainingMs === null ? null : Date.now() + r.remainingMs);
-          const session = stored<Session>(SESSION_KEY);
-          if (session) store(SESSION_KEY, { ...session, at: Date.now() });
+          seat.touch();
           break;
         }
-        case 'error':
-          setError(msg.code);
+        case 'error': {
+          const { restoring, roomCode } = entry.finish();
+          if (msg.code === 'roomNotFound' && roomCode) {
+            setMissingRoom(roomCode); // said beside the code, which a dead link must let go of to be corrected
+            dropLink();
+          } else say(restoring && !msg.inRoom ? { notice: 'seatGone' } : { error: msg.code });
           if (!msg.inRoom) {
-            store(SESSION_KEY, null);
-            if (msg.code === 'roomNotFound') leaveLocally();
+            seat.release();
+            leaveLocally();
           }
           break;
+        }
         case 'left':
-          store(SESSION_KEY, null);
+          if (msg.reason !== 'left') say({ notice: msg.reason });
+          seat.release(msg.reason === 'replaced');
           leaveLocally();
           break;
       }
     });
-    const leaveLocally = () => {
-      previous.current = null;
-      meRef.current = null;
-      setRoom(null);
-      setMe(null);
-      setDeadline(null);
-    };
     return () => {
+      clearTimeout(offlineTimer);
       off();
       socket.disconnect();
     };
   }, []);
 
   const send = (intent: ClientIntent) => {
-    setError(null);
-    if (socketRef.current && !sendIntent(socketRef.current, intent)) setConnected(false);
+    setMessage(null);
+    if (socketRef.current) sendIntent(socketRef.current, intent);
   };
 
   const nameFor = async (typed: string) => (TOY ? toyNickname() : typed);
   const actions = {
-    local: (humans: boolean[], options: Options) => send({ type: 'startLocal', humans, options }),
-    solo: (seats: number, options: Options) => send({ type: 'startSolo', seats, options }),
-    create: async (name: string) => send({ type: 'createRoom', name: await nameFor(name) }),
-    quick: async (name: string) => send({ type: 'quickJoin', name: await nameFor(name) }),
-    join: async (code: string, name: string) => send({ type: 'joinRoom', roomCode: code, name: await nameFor(name) }),
+    local: (humans: boolean[], options: Options) => entry.submit(() => ({ type: 'startLocal', humans, options })),
+    solo: (seats: number, options: Options) => entry.submit(() => ({ type: 'startSolo', seats, options })),
+    create: (name: string) => entry.submit(async () => ({ type: 'createRoom', name: await nameFor(name) })),
+    quick: (name: string) => entry.submit(async () => ({ type: 'quickJoin', name: await nameFor(name) })),
+    join: (code: string, name: string) => entry.submit(async () => ({ type: 'joinRoom', roomCode: code, name: await nameFor(name) })),
+    back: () => { entry.cancel(); setMissingRoom(null); dropLink(); },
   };
 
   const [confirmLeave, setConfirmLeave] = useState(false);
   const playing = room?.game?.winner === null;
-  const leave = () => {
-    if (playing) return setConfirmLeave(true);
+  const leaveNow = () => {
+    leftSeat.current = seat.rejoin();
+    seat.release();
+    entry.finish(); // a way back that was under way
+    leaveLocally();
     send({ type: 'leaveRoom' });
   };
+  const leave = () => {
+    if (playing) return setConfirmLeave(true);
+    leaveNow();
+  };
   // Back closes the open dialog, else asks before leaving. After a refresh we can't tell until the room is back, or the seat is gone.
-  useBackGuard(room || !stored(SESSION_KEY) ? playing : null, () => {
+  useBackGuard(room || !seat.rejoin() ? playing : null, () => {
     const dialog = document.querySelector<HTMLDialogElement>('dialog[open]');
     if (dialog) dialog.close();
     else setConfirmLeave(true);
@@ -148,18 +210,20 @@ export function App() {
           {room && <button className="text" onClick={leave}>{t.leave}</button>}
         </nav>
       </header>
-      {(updating || !connected) && <div className="notice" role="status">{updating ? t.updating : t.offlineNotice}</div>}
-      {error && <div className="notice error" role="alert">{t.errors[error]}</div>}
+      {(updating || offline || suspended) && <div className="notice" role="status">{updating ? t.updating : t.offlineNotice}</div>}
+      {message && ('error' in message
+        ? <div className="notice error" role="alert">{t.errors[message.error]}</div>
+        : <div className="notice" role="status">{t.notices[message.notice]}</div>)}
       <main>
         {!room || !me ? (
           <>
-            <Entry t={t} linkCode={linkCode} actions={actions} />
+            <Entry t={t} linkCode={linkCode} missingRoom={missingRoom} busy={entryBusy} actions={actions} />
             <FilingFooter filing={filing} />
           </>
         ) : room.game ? (
-          <Game room={room} me={me} t={t} deadline={deadline} send={send} />
+          <Game room={room} me={me} t={t} deadline={deadline} suspended={suspended} refusal={message?.id} send={send} />
         ) : (
-          <Lobby room={room} me={me} t={t} send={send} />
+          <Lobby room={room} me={me} t={t} suspended={suspended} send={send} />
         )}
       </main>
       <Dialog open={confirmLeave && playing} onClose={() => setConfirmLeave(false)} className="confirm">
@@ -167,7 +231,7 @@ export function App() {
         <div className="control-row">
           <span className="spacer" />
           <button className="ghost" onClick={() => setConfirmLeave(false)}>{t.stay}</button>
-          <button className="default" onClick={() => { setConfirmLeave(false); send({ type: 'leaveRoom' }); }}>{t.leave}</button>
+          <button className="default" onClick={leaveNow}>{t.leave}</button>
         </div>
       </Dialog>
       <RulesDialog open={rulesOpen} onClose={() => setRulesOpen(false)} t={t} />

@@ -2,15 +2,25 @@ import { io, type Socket } from 'socket.io-client';
 import { PROTOCOL_VERSION, type ClientIntent, type ServerMessage } from '@fenco/shared';
 import { SERVER } from './edition.ts';
 
+// The server answers every intent at once. Silence means the link is dead and the browser hasn't noticed (a phone changing
+// networks), so start it over rather than wait up to 45 s for the ping to time out.
+const REPLY_TIMEOUT_MS = 8000;
+let silence: ReturnType<typeof setTimeout> | undefined;
+
 export function connect(): Socket {
   const options = { auth: { protocol: PROTOCOL_VERSION } };
-  return SERVER ? io(SERVER, options) : io(options);
+  const socket = SERVER ? io(SERVER, options) : io(options);
+  socket.onAny(() => clearTimeout(silence));
+  socket.on('disconnect', () => clearTimeout(silence));
+  return socket;
 }
 
 export function send(socket: Socket, intent: ClientIntent): boolean {
-  // socket.io buffers emits while offline; a buffered intent would reach the server before the rejoin. Only leaving may wait.
-  if (!socket.connected && intent.type !== 'leaveRoom') return false;
+  // socket.io buffers emits while offline; a buffered intent would reach the server before the rejoin.
+  if (!socket.connected) return false;
   socket.emit('intent', intent);
+  clearTimeout(silence);
+  silence = setTimeout(() => socket.disconnect().connect(), REPLY_TIMEOUT_MS);
   return true;
 }
 
@@ -44,14 +54,3 @@ export function store(key: string, value: unknown): void {
     // not remembered this time
   }
 }
-
-/** Session credentials for getting back into your seat after a refresh or a dropped connection. */
-export interface Session {
-  roomCode: string;
-  playerId: string;
-  secret: string;
-  at: number;
-}
-export const SESSION_KEY = 'fenco_session';
-// Seats are given up DISCONNECT_GRACE_MS after a drop; an older session can't get back in.
-export const SESSION_TTL_MS = 30 * 60_000;
