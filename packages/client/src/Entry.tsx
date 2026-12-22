@@ -108,8 +108,8 @@ export function Entry({ t, linkCode, missingRoom, busy, actions }: EntryProps) {
 
       {view === 'menu' && (
         <div className="entry-form">
-          <button className="default big" onClick={() => setView('local')}>{t.local}</button>
           <button className="primary big" onClick={() => setView('solo')}>{t.solo}</button>
+          <button className="default big" onClick={() => setView('local')}>{t.local}</button>
           <button className="default big" onClick={() => setView('multi')}>{t.multi}</button>
         </div>
       )}
