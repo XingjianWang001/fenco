@@ -194,8 +194,6 @@ input:focus { outline: none; border-color: var(--brass-lo); box-shadow: 0 0 0 3p
 .segmented .mini { width: 52px; }
 .segmented.rows { flex-wrap: wrap; }
 .segmented.rows button { flex: 1 1 30%; }
-.difficulty { display: flex; flex-direction: column; gap: 6px; }
-.style-note { margin: 0; text-align: center; }
 .pawn-row { display: inline-flex; gap: 5px; }
 
 /* Board pictures (rules, goal switch) and the pictograms of a turn */
