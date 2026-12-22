@@ -9,12 +9,17 @@ import { store, stored } from './socket.ts';
 interface EntryProps {
   t: Strings;
   linkCode: string | null;
+  /** The code last tried, when no such room exists. */
+  missingRoom: string | null;
+  /** A way into a room is under way: nothing else can be started until it ends or Back drops it. */
+  busy: boolean;
   actions: {
     local: (humans: boolean[], options: Options) => void;
     solo: (seats: number, options: Options) => void;
     create: (name: string) => void;
     quick: (name: string) => void;
     join: (code: string, name: string) => void;
+    back: () => void;
   };
 }
 
@@ -39,13 +44,13 @@ export function Segmented<T extends string | number>({ label, value, options, on
  * Expert and the named players show only for two players, as a second row with a line on how the picked one
  * plays; with more players, such a pick shows (and plays) as hard.
  */
-export function Difficulty({ t, players, options, onChange }: { t: Strings; players: number; options: Options; onChange: (options: Options) => void }) {
+export function Difficulty({ t, players, options, onChange, disabled }: { t: Strings; players: number; options: Options; onChange: (options: Options) => void; disabled?: boolean }) {
   const value = levelFor(players, options.difficulty);
   const levels = levelsFor(players);
   const named = levels.some(isNamed);
   return (
     <div className="difficulty">
-      <Segmented label={t.difficulty} value={value} rows={named}
+      <Segmented label={t.difficulty} value={value} rows={named} disabled={disabled}
         options={levels.map((level) => ({ value: level, label: t[level], picture: t[level] }))}
         onChange={(difficulty) => onChange({ ...options, difficulty })} />
       {named && <p className="muted style-note">{isNamed(value) ? t.styles[value] : ' '}</p>}
@@ -81,7 +86,7 @@ export function resizeSeats(humans: readonly boolean[], n: number): boolean[] {
   return next;
 }
 
-export function Entry({ t, linkCode, actions }: EntryProps) {
+export function Entry({ t, linkCode, missingRoom, busy, actions }: EntryProps) {
   // Only one of the three forms is open at a time; each Back returns to the menu.
   const [view, setView] = useState<'menu' | 'local' | 'solo' | 'multi'>(linkCode ? 'multi' : 'menu');
   const saved = stored<{ seats: number; options: Options }>(SOLO_KEY);
@@ -94,6 +99,9 @@ export function Entry({ t, linkCode, actions }: EntryProps) {
   const [name, setName] = useState(stored<string>(NAME_KEY) ?? '');
   const [code, setCode] = useState(linkCode ?? '');
   const nameOk = TOY || isValidNickname(name);
+  const codeOk = code.length === 6;
+  const missing = missingRoom !== null && missingRoom === code;
+  const back = () => { actions.back(); setCode(''); setView('menu'); };
   const remember = () => !TOY && store(NAME_KEY, name.trim());
 
   return (
@@ -129,8 +137,8 @@ export function Entry({ t, linkCode, actions }: EntryProps) {
           </ol>
           {humans.length >= 3 && <Segmented label={t.mode} value={localOptions.mode} options={goalOptions(t)} onChange={(mode) => setLocalOptions({ ...localOptions, mode })} />}
           {people < humans.length && <Difficulty t={t} players={humans.length} options={localOptions} onChange={setLocalOptions} />}
-          <button className="primary big" type="submit">{t.start}</button>
-          <button className="text" type="button" onClick={() => setView('menu')}>{t.back}</button>
+          <button className="primary big" type="submit" disabled={busy}>{t.start}</button>
+          <button className="text" type="button" onClick={back}>{t.back}</button>
         </form>
       )}
 
@@ -139,8 +147,8 @@ export function Entry({ t, linkCode, actions }: EntryProps) {
           <Segmented label={t.seats} value={seats} options={[2, 3, 4].map((n) => ({ value: n, label: t.players(n), picture: <PawnRow n={n} /> }))} onChange={setSeats} />
           {seats >= 3 && <Segmented label={t.mode} value={options.mode} options={goalOptions(t)} onChange={(mode) => setOptions({ ...options, mode })} />}
           <Difficulty t={t} players={seats} options={options} onChange={setOptions} />
-          <button className="primary big" type="submit">{t.start}</button>
-          <button className="text" type="button" onClick={() => setView('menu')}>{t.back}</button>
+          <button className="primary big" type="submit" disabled={busy}>{t.start}</button>
+          <button className="text" type="button" onClick={back}>{t.back}</button>
         </form>
       )}
 
@@ -149,30 +157,31 @@ export function Entry({ t, linkCode, actions }: EntryProps) {
           className="entry-form"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!nameOk) return;
+            if (!nameOk || busy) return;
             remember();
-            if (code.length === 6) actions.join(code, name);
+            if (codeOk) actions.join(code, name);
             else actions.create(name);
           }}
         >
           {!TOY && (
             <input value={name} maxLength={40} autoComplete="nickname" placeholder={t.nickname} aria-label={t.nickname} onChange={(e) => setName(e.target.value)} autoFocus />
           )}
-          {linkCode ? (
-            <button className="primary big" type="submit" disabled={!nameOk}>
+          {linkCode && codeOk ? (
+            <button className="primary big" type="submit" disabled={!nameOk || busy}>
               {t.joinRoom} <strong className="code-inline">{linkCode}</strong>
             </button>
           ) : (
             <>
-              <button className={code.length === 6 ? 'default big' : 'primary big'} type="button" disabled={!nameOk} onClick={() => { remember(); actions.create(name); }}>{t.createRoom}</button>
-              <button className="default big" type="button" disabled={!nameOk} onClick={() => { remember(); actions.quick(name); }}>{t.quickJoin}</button>
+              <button className={codeOk ? 'default big' : 'primary big'} type="button" disabled={!nameOk || busy} onClick={() => { remember(); actions.create(name); }}>{t.createRoom}</button>
+              <button className="default big" type="button" disabled={!nameOk || busy} onClick={() => { remember(); actions.quick(name); }}>{t.quickJoin}</button>
               <div className="code-row">
-                <input className="code-input" value={code} placeholder={t.roomCode} aria-label={t.roomCode} inputMode="text" autoCapitalize="characters" autoComplete="off" spellCheck={false} onChange={(e) => setCode(cleanCode(e.target.value))} />
-                <button className={code.length === 6 ? 'primary' : 'default'} type="submit" disabled={!nameOk || code.length !== 6}>{t.joinRoom}</button>
+                <input className="code-input" value={code} placeholder={t.roomCode} aria-label={t.roomCode} inputMode="text" autoCapitalize="characters" autoComplete="off" spellCheck={false} aria-invalid={missing} aria-describedby={missing ? 'code-error' : undefined} onChange={(e) => setCode(cleanCode(e.target.value))} />
+                <button className={codeOk ? 'primary' : 'default'} type="submit" disabled={!nameOk || !codeOk || busy}>{t.joinRoom}</button>
               </div>
+              {missing && <p id="code-error" className="field-error" role="alert">{t.errors.roomNotFound}</p>}
             </>
           )}
-          <button className="text" type="button" onClick={() => { setCode(''); setView('menu'); if (linkCode) history.replaceState(null, '', window.location.pathname); }}>{t.back}</button>
+          <button className="text" type="button" onClick={back}>{t.back}</button>
         </form>
       )}
     </div>
