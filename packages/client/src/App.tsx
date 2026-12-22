@@ -9,6 +9,7 @@ import { Lobby } from './Lobby.tsx';
 import { Replay } from './Log.tsx';
 import { GoalPicture, Icon, Mini } from './Pictures.tsx';
 import { connect, onMessage, send as sendIntent, SESSION_KEY, SESSION_TTL_MS, store, stored, type Session } from './socket.ts';
+import { hasVictory, Victory } from './Victory.tsx';
 import { playMove, playTurn, playWall, playWin, setSoundOn, soundOn } from './sound.ts';
 
 export function App() {
@@ -24,6 +25,7 @@ export function App() {
   const [logOpen, setLogOpen] = useState(false);
   const inGame = Boolean(room?.game && me);
   useEffect(() => { if (!inGame) setLogOpen(false); }, [inGame]); // a later game opens with it closed
+  const [pictureOpen, setPictureOpen] = useState(false); // a rematch closes the dialog, and closing it clears this
   const [sound, setSound] = useState(soundOn);
   const socketRef = useRef<Socket | null>(null);
   const previous = useRef<RoomView | null>(null);
@@ -124,6 +126,8 @@ export function App() {
     send({ type: 'leaveRoom' });
   };
 
+  const showPicture = pictureOpen && room !== null && me !== null && hasVictory(room, me);
+
   return (
     <div className="app">
       <header className={`header${room ? '' : ' entry-header'}`}>
@@ -149,7 +153,7 @@ export function App() {
             <FilingFooter filing={filing} />
           </>
         ) : room.game ? (
-          <Game room={room} me={me} t={t} deadline={deadline} send={send} />
+          <Game room={room} me={me} t={t} deadline={deadline} send={send} onPicture={() => setPictureOpen(true)} />
         ) : (
           <Lobby room={room} me={me} t={t} send={send} />
         )}
@@ -166,6 +170,9 @@ export function App() {
       <Dialog open={logOpen && inGame} onClose={() => setLogOpen(false)} className="replay">
         {/* Mounted only while open, so it always opens on the latest turn. */}
         {logOpen && room?.game && me && <Replay room={room} me={me} t={t} onClose={() => setLogOpen(false)} />}
+      </Dialog>
+      <Dialog open={showPicture} onClose={() => setPictureOpen(false)} className="victory-dialog">
+        {showPicture && <Victory room={room!} t={t} onClose={() => setPictureOpen(false)} />}
       </Dialog>
     </div>
   );

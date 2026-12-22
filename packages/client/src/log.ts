@@ -39,6 +39,13 @@ export function wallOwners(log: readonly LogEntry[]): Map<string, number> {
   return owners;
 }
 
+/** The squares a seat's pawn stood on, in order, from its first step's start; empty if it never stepped. */
+export function pathOf(log: readonly LogEntry[], seat: number): Pos[] {
+  const path: Pos[] = [];
+  for (const e of log) if (e.type === 'move' && e.seat === seat) path.push(...(path.length ? [] : [e.from]), e.to);
+  return path;
+}
+
 /** One entry of the game record in words, for screen readers, from your chair (`turns` as in view.ts). */
 export function describeEntry(e: LogEntry, size: number, turns: number, t: Strings): string {
   switch (e.type) {
