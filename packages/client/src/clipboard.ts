@@ -31,3 +31,6 @@ function copyBySelection(text: string, from: Element): boolean {
     focused?.focus({ preventScroll: true });
   }
 }
+
+/** For the `ref` of a box shown when copying failed: its text comes selected even when the page has no focus, where onFocus never fires. */
+export const selectAll = (box: HTMLInputElement | HTMLTextAreaElement | null): void => box?.select();

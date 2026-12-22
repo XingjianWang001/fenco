@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { MAX_SEATS, type ClientIntent, type RoomView } from '@fenco/shared';
 import { SEAT_COLORS } from './Board.tsx';
-import { copyText } from './clipboard.ts';
+import { copyText, selectAll } from './clipboard.ts';
 import { Difficulty, goalOptions, Segmented } from './Entry.tsx';
 import { computerName } from './Game.tsx';
 import { inviteLink, toyQrCode, toyShare } from './edition.ts';
@@ -55,7 +55,7 @@ export function Lobby({ room, me, t, send }: LobbyProps) {
           {share && <button className="ghost" onClick={() => share(room.code)}>{t.share}</button>}
           {qr && <button className="ghost" onClick={() => void qr(room.code).then(setQrImage, () => {})}>{t.qr}</button>}
         </div>
-        {manual && <input className="invite-link" readOnly value={link} aria-label={t.copy} autoFocus onFocus={(e) => e.currentTarget.select()} />}
+        {manual && <input className="invite-link" readOnly value={link} aria-label={t.copy} autoFocus ref={selectAll} onFocus={(e) => e.currentTarget.select()} />}
         {qrImage && <img className="qr" src={qrImage} alt={t.qr} width={240} height={240} onClick={() => setQrImage(null)} />}
       </section>
 

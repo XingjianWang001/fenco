@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Pos, Wall } from '@fenco/engine';
 import type { RoomView } from '@fenco/shared';
 import { Board, SEAT_COLORS, seatClass } from './Board.tsx';
-import { copyText } from './clipboard.ts';
+import { copyText, selectAll } from './clipboard.ts';
 import { seatName, viewpoint } from './Game.tsx';
 import type { Strings } from './i18n.ts';
 import { entryLine, recordText, replay, stateAt, wallKey, wallOwners, type Frame } from './log.ts';
@@ -90,7 +90,7 @@ export function Replay({ room, me, t, onClose }: { room: RoomView; me: string; t
         <button className="icon-button" aria-label={t.back} title={t.back} onClick={onClose}><Icon name="close" /></button>
       </div>
       {manual !== null && (
-        <textarea className="replay-text" readOnly value={manual} rows={6} autoFocus onFocus={(e) => e.currentTarget.select()} />
+        <textarea className="replay-text" readOnly value={manual} rows={6} autoFocus ref={selectAll} onFocus={(e) => e.currentTarget.select()} />
       )}
       <div className="replay-board">
         <Board
