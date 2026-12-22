@@ -172,7 +172,11 @@ async function main() {
   await waitFor('dialog.rules[open]');
   await sleep(400);
   await shot('0-rules');
+  // The dialog scrolls by itself and the page under it stays put until it closes.
+  const scrolling = () => evaluate(`[getComputedStyle(document.documentElement).overflowY, getComputedStyle(document.querySelector('dialog.rules')).position, getComputedStyle(document.querySelector('dialog.rules')).overflowY].join(' ')`);
+  if ((await scrolling()) !== 'hidden fixed auto') throw new Error(`page not held behind the rules: ${await scrolling()}`);
   await evaluate(`document.querySelector('dialog.rules').close()`);
+  await withTimeout((async () => { while (!(await scrolling()).startsWith('visible')) await sleep(50); })(), STEP_TIMEOUT_MS, 'page scrolls again after the rules');
 
   // Solo: two players
   await click('^单人$');
@@ -329,7 +333,13 @@ async function main() {
   await click('^播放$');
   await expectCount('4/6', 'autoplay');
   await click('^暂停$');
-  await evaluate(`void (navigator.clipboard.writeText = async (s) => { window.__copied = s; })`);
+  // Stands in for the browser's copy: it takes the text that is really selected, which under a modal dialog can only be inside it, and leaves
+  // the clipboard of whoever runs this alone. The async API must not be needed.
+  await evaluate(`void (navigator.clipboard.writeText = async () => { throw new Error('refused'); }, document.execCommand = (command) => {
+    const box = document.activeElement;
+    window.__copied = command === 'copy' ? box.value?.slice(box.selectionStart, box.selectionEnd) : undefined;
+    return !!window.__copied;
+  })`);
   await click('^复制文字$');
   const copied = (await evaluate('window.__copied ?? ""')).split('\n');
   if (copied.length !== 8 || !copied[2].startsWith('1. 你：')) throw new Error(`unexpected copied record: ${JSON.stringify(copied)}`);
@@ -348,6 +358,12 @@ async function main() {
   await click('^创建房间$');
   await waitFor('.room-code .code');
   const code = await text('.room-code .code');
+  // Both ways to copy refused: the link is shown, selected, to copy by hand
+  await evaluate(`void (navigator.clipboard.writeText = async () => { throw new Error('refused'); }, document.execCommand = () => false)`);
+  await click('^复制链接$');
+  await waitFor('.invite-link');
+  const byHand = await evaluate(`(() => { const box = document.activeElement; return box.value?.slice(box.selectionStart, box.selectionEnd); })()`);
+  if (byHand !== `${url}/?room=${code}`) throw new Error(`expected the invite link selected, saw "${byHand}"`);
   const bot = io(url, { transports: ['websocket'] });
   sockets.push(bot);
   bot.emit('intent', { type: 'joinRoom', roomCode: code, name: 'Bot' });

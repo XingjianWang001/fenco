@@ -8,6 +8,7 @@ import { initialLocale, saveLocale, strings, type Locale } from './i18n.ts';
 import { Lobby } from './Lobby.tsx';
 import { Replay } from './Log.tsx';
 import { GoalPicture, Icon, Mini } from './Pictures.tsx';
+import { lockScroll } from './scrollLock.ts';
 import { connect, onMessage, send as sendIntent, SESSION_KEY, SESSION_TTL_MS, store, stored, type Session } from './socket.ts';
 import { playMove, playTurn, playWall, playWin, setSoundOn, soundOn } from './sound.ts';
 
@@ -230,6 +231,7 @@ function Dialog({ open, onClose, className, children }: { open: boolean; onClose
     if (open && !d.open) d.showModal();
     if (!open && d.open) d.close();
   }, [open]);
+  useEffect(() => (open ? lockScroll() : undefined), [open]);
   return (
     <dialog ref={ref} className={`panel ${className}`} onClose={onClose} onClick={(e) => { if (e.target === ref.current) onClose(); }}>
       {children}
