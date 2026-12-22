@@ -3,7 +3,7 @@ import type { RoomView } from '@fenco/shared';
 import { Board, SEAT_COLORS } from './Board.tsx';
 import { toyPicture } from './edition.ts';
 import type { Strings } from './i18n.ts';
-import { pathOf, wallOwners } from './log.ts';
+import { wallOwners } from './log.ts';
 import { Icon } from './Pictures.tsx';
 
 // The victory picture (战绩图): the final board and who played, as one PNG the winner can share or save. It is made here on the
@@ -59,7 +59,6 @@ const CSS = `
 .victory .my-target { fill: none; stroke: ${HEX['brass-lo']}; stroke-width: 0.05; stroke-dasharray: 0.12 0.08; }
 .victory .goal-center rect { fill: ${HEX['maple-hi']}; stroke: ${HEX['brass-lo']}; stroke-width: 0.05; }
 .victory .goal-center path { fill: ${HEX['brass-lo']}; }
-.victory .path { fill: none; stroke: ${HEX['walnut-lo']}; stroke-opacity: 0.65; stroke-width: 0.1; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 0 0.2; }
 .victory .wall { fill: ${HEX.brass}; stroke: ${HEX['brass-lo']}; stroke-width: 0.03; }
 .victory .pawn-shadow { fill: rgb(49,28,15); fill-opacity: 0.35; }
 .victory .pawn-body { stroke: rgb(49,28,15); stroke-opacity: 0.35; stroke-width: 0.025; }
@@ -103,10 +102,10 @@ function VictoryPicture({ room, t, at, svgRef }: { room: RoomView; t: Strings; a
         {/* A Song face gives the dot a whole square of its own, which leaves a hole between spaces. */}
         {headline.split('·').map((part, i) => <Fragment key={i}>{i > 0 && <tspan className="dot">·</tspan>}{part}</Fragment>)}
       </text>
-      {/* A board fills the box it is put in. Seen from the winner's chair, so their path always climbs from the bottom. */}
+      {/* A board fills the box it is put in. Seen from the winner's chair. */}
       <svg x={MARGIN} y={BOARD_Y} width={INNER} height={INNER}>
         <Board game={game} turns={game.sides[winner]} mySeat={winner} selected={false} destinations={[]} pendingMove={null} pendingWall={null}
-          owners={wallOwners(room.log ?? [])} path={pathOf(room.log ?? [], winner)} label="" />
+          owners={wallOwners(room.log ?? [])} label="" />
       </svg>
       {names.map((name, seat) => (
         <g key={seat} className={game.out[seat] ? 'out' : undefined} transform={`translate(${MARGIN + (seat % 2) * (CARD.w + CARD.gap)} ${cardsY + Math.floor(seat / 2) * (CARD.h + CARD.gap)})`}>

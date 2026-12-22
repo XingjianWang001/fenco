@@ -25,8 +25,6 @@ export interface BoardProps {
   label: string;
   /** Where a seat's pawn stood before the turn being shown (replay), drawn as a ghost. */
   trail?: { seat: number; from: Pos } | null;
-  /** The squares a pawn has walked, drawn as one line under the walls (the victory picture). */
-  path?: readonly Pos[];
   onCell?: (model: Pos) => void;
   /** Pointer at a point measured in view cells: a mouse hovering, a press, or a drag while pressed. */
   onPoint?: (px: number, py: number, phase: 'hover' | 'press' | 'drag', touch: boolean) => void;
@@ -223,7 +221,6 @@ export function Board(props: BoardProps) {
           <line className="aim-line" {...aimShapes.line} />
         </g>
       )}
-      {props.path && <polyline className="path" points={props.path.map(v).map((p) => `${p.x + 0.5},${p.y + 0.5}`).join(' ')} />}
       {game.walls.map((w, i) => {
         const r = wallRect(wallToView(w, size, turns));
         return <rect key={`w${i}`} className={`wall${seatClass(props.owners?.get(wallKey(w)))}${i === game.walls.length - 1 ? ' latest' : ''}`} {...r} rx={0.07} />;

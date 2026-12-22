@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyTurn, computerTurn, createGame } from '@fenco/engine';
 import type { LogEntry } from '@fenco/shared';
-import { describeEntry, parseRecord, pathOf, recordText, replay, stateAt, wallKey, wallOwners } from './log.ts';
+import { describeEntry, parseRecord, recordText, replay, stateAt, wallKey, wallOwners } from './log.ts';
 import { strings } from './i18n.ts';
 import { cellToView, wallToView } from './view.ts';
 
@@ -48,17 +48,6 @@ describe('game record in words', () => {
     expect(owners.get(wallKey({ x: 3, y: 4, o: 'h' }))).toBe(1);
     expect(owners.get(wallKey({ x: 5, y: 2, o: 'v' }))).toBe(0);
     expect(owners.get(wallKey({ x: 0, y: 0, o: 'h' }))).toBeUndefined(); // not in the record: no owner, so brass
-  });
-
-  it('traces the squares one pawn stood on, start square first', () => {
-    const record: LogEntry[] = [
-      { type: 'move', seat: 0, from: { x: 4, y: 8 }, to: { x: 4, y: 7 } },
-      { type: 'move', seat: 1, from: { x: 4, y: 0 }, to: { x: 4, y: 1 } },
-      { type: 'wall', seat: 0, wall: { x: 5, y: 2, o: 'v' } },
-      { type: 'move', seat: 0, from: { x: 4, y: 7 }, to: { x: 5, y: 7 } },
-    ];
-    expect(pathOf(record, 0)).toEqual([{ x: 4, y: 8 }, { x: 4, y: 7 }, { x: 5, y: 7 }]);
-    expect(pathOf(record, 2)).toEqual([]);
   });
 
   it('describes a pass and a forfeit', () => {
