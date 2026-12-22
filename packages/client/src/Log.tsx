@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Pos, Wall } from '@fenco/engine';
 import type { RoomView } from '@fenco/shared';
 import { Board, SEAT_COLORS, seatClass } from './Board.tsx';
+import { copyText } from './clipboard.ts';
 import { seatName, viewpoint } from './Game.tsx';
 import type { Strings } from './i18n.ts';
 import { entryLine, recordText, replay, stateAt, wallKey, wallOwners, type Frame } from './log.ts';
@@ -62,15 +63,12 @@ export function Replay({ room, me, t, onClose }: { room: RoomView; me: string; t
 
   const [copied, setCopied] = useState(false);
   const [manual, setManual] = useState<string | null>(null); // the clipboard refused: the text to copy by hand
-  const copy = async () => {
+  const copy = async (e: React.MouseEvent) => {
     const text = recordText(log, game, turns, name, t);
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setManual(text);
-    }
+    setManual(null); // a second try puts the box back with its text selected again
+    if (!(await copyText(text, e.currentTarget))) return setManual(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   };
 
   // ← → step, Home / End jump, Space plays; a focused slider, text box or button keeps its own keys.
