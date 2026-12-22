@@ -30,9 +30,13 @@ declare global {
   }
 }
 
+// The SDK works through the Bilibili page around the iframe. In a Toy page opened on its own nobody answers, and every question to the
+// SDK, so also creating or joining a room, waits 10 s for that handshake: don't ask there.
+const embeddedSdk = TOY && window.parent !== window ? window.toy : undefined;
+
 // In the Bilibili app the Toy is full screen under the status bar, a capsule and a bottom bar. Keep out of the safe area the
 // platform reports (--toy-safe-*), and mark data-toy-app so the CSS ignores env(safe-area-inset-*) there, as the platform asks.
-export async function followToySafeArea(sdk = window.toy, root: HTMLElement = document.documentElement): Promise<void> {
+export async function followToySafeArea(sdk = embeddedSdk, root: HTMLElement = document.documentElement): Promise<void> {
   const apply = ({ safeArea }: ToyContainerState) => {
     root.toggleAttribute('data-toy-app', true);
     for (const side of SIDES) {
@@ -51,7 +55,7 @@ export async function followToySafeArea(sdk = window.toy, root: HTMLElement = do
 // Share and QR take a path relative to this Toy; the platform builds the full link (the same one inviteLink makes).
 const roomPath = (roomCode: string) => `index.html?room=${roomCode}`;
 
-export async function toyShare(sdk = window.toy): Promise<((roomCode: string) => void) | null> {
+export async function toyShare(sdk = embeddedSdk): Promise<((roomCode: string) => void) | null> {
   try {
     if (!sdk || !(await sdk.isSupport('share'))) return null;
     return (roomCode) => void sdk.share({ path: roomPath(roomCode) }).catch(() => {});
@@ -60,7 +64,7 @@ export async function toyShare(sdk = window.toy): Promise<((roomCode: string) =>
   }
 }
 
-export async function toyQrCode(sdk = window.toy): Promise<((roomCode: string) => Promise<string>) | null> {
+export async function toyQrCode(sdk = embeddedSdk): Promise<((roomCode: string) => Promise<string>) | null> {
   try {
     if (!sdk || !(await sdk.isSupport('getQrCode'))) return null;
     return async (roomCode) => {
@@ -76,9 +80,9 @@ export async function toyQrCode(sdk = window.toy): Promise<((roomCode: string) =
 export const randomNickname = () => `玩家${Math.floor(1000 + Math.random() * 9000)}`;
 
 // The first profile read must come from the player's own tap, so ask whether it's supported at load and read it on the click.
-export const profileSupported: Promise<boolean> = TOY && window.toy ? window.toy.isSupport('getUserProfile').catch(() => false) : Promise.resolve(false);
+export const profileSupported: Promise<boolean> = embeddedSdk?.isSupport('getUserProfile').catch(() => false) ?? Promise.resolve(false);
 
-export async function toyNickname(sdk = window.toy): Promise<string> {
+export async function toyNickname(sdk = embeddedSdk): Promise<string> {
   try {
     if (sdk && (await profileSupported)) return clampNickname((await sdk.getUserProfile()).nickname) ?? randomNickname();
   } catch {
