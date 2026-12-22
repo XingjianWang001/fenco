@@ -358,18 +358,18 @@ async function main() {
   await click('^创建房间$');
   await waitFor('.room-code .code');
   const code = await text('.room-code .code');
-  // Both ways to copy refused: the link is shown, selected, to copy by hand
-  await evaluate(`void (navigator.clipboard.writeText = async () => { throw new Error('refused'); }, document.execCommand = () => false)`);
-  await click('^复制链接$');
-  await waitFor('.invite-link');
-  const byHand = await evaluate(`(() => { const box = document.activeElement; return box.value?.slice(box.selectionStart, box.selectionEnd); })()`);
-  if (byHand !== `${url}/?room=${code}`) throw new Error(`expected the invite link selected, saw "${byHand}"`);
   const bot = io(url, { transports: ['websocket'] });
   sockets.push(bot);
   bot.emit('intent', { type: 'joinRoom', roomCode: code, name: 'Bot' });
   await withTimeout((async () => { while ((await evaluate(`document.querySelectorAll('.roster li:not(.empty)').length`)) < 2) await sleep(100); })(), STEP_TIMEOUT_MS, 'bot joins');
   await click('^加电脑玩家$');
   await withTimeout((async () => { while ((await evaluate(`document.querySelectorAll('.roster li:not(.empty)').length`)) < 3) await sleep(100); })(), STEP_TIMEOUT_MS, 'computer joins');
+  // Both ways to copy refused: the link is shown, selected, to copy by hand
+  await evaluate(`void (navigator.clipboard.writeText = async () => { throw new Error('refused'); }, document.execCommand = () => false)`);
+  await click('^复制链接$');
+  await waitFor('.invite-link');
+  const byHand = await evaluate(`(() => { const box = document.activeElement; return box.value?.slice(box.selectionStart, box.selectionEnd); })()`);
+  if (byHand !== `${url}/?room=${code}`) throw new Error(`expected the invite link selected, saw "${byHand}"`);
   await click('^困难$');
   await waitFor('[aria-label="困难"][aria-checked="true"]');
   await click('^中心$');
