@@ -41,20 +41,15 @@ export function Segmented<T extends string | number>({ label, value, options, on
 }
 
 /**
- * Expert and the named players show only for two players, as a second row with a line on how the picked one
- * plays; with more players, such a pick shows (and plays) as hard.
+ * Expert and the named players show only for two players, the named ones on a second row; with more players, such a
+ * pick shows (and plays) as hard.
  */
 export function Difficulty({ t, players, options, onChange, disabled }: { t: Strings; players: number; options: Options; onChange: (options: Options) => void; disabled?: boolean }) {
-  const value = levelFor(players, options.difficulty);
   const levels = levelsFor(players);
-  const named = levels.some(isNamed);
   return (
-    <div className="difficulty">
-      <Segmented label={t.difficulty} value={value} rows={named} disabled={disabled}
-        options={levels.map((level) => ({ value: level, label: t[level], picture: t[level] }))}
-        onChange={(difficulty) => onChange({ ...options, difficulty })} />
-      {named && <p className="muted style-note">{isNamed(value) ? t.styles[value] : ' '}</p>}
-    </div>
+    <Segmented label={t.difficulty} value={levelFor(players, options.difficulty)} rows={levels.some(isNamed)} disabled={disabled}
+      options={levels.map((level) => ({ value: level, label: t[level], picture: t[level] }))}
+      onChange={(difficulty) => onChange({ ...options, difficulty })} />
   );
 }
 

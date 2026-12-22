@@ -192,12 +192,10 @@ async function main() {
   await waitFor('.segmented');
   await click('^Alan$');
   await waitFor('[aria-label="Alan"][aria-checked="true"]');
-  if (!(await evaluate(`document.querySelector('.style-note').textContent.trim()`))) throw new Error('no line on how the named player plays');
   await sleep(400);
   await shot('2a-solo-named');
   await click('^超强$');
   await waitFor('[aria-label="超强"][aria-checked="true"]');
-  if (await evaluate(`document.querySelector('.style-note').textContent.trim()`)) throw new Error('a style line shown for a plain level');
   await click('^玩家 3/4$');
   await waitFor('[aria-label="困难"][aria-checked="true"]'); // expert is two-player only: shown as hard
   if (await evaluate(`!!document.querySelector('[aria-label="超强"], [aria-label="Alan"]')`)) throw new Error('expert or a named player offered for three players');
