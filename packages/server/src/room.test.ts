@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DISCONNECT_GRACE_MS, TURN_TIMEOUT_MS } from '@fenco/shared';
 import { legalMoves, type Turn } from '@fenco/engine';
-import { Room, type RoomHooks, type RoomOptions } from './room.ts';
+import { pickQuickJoinRoom, Room, type RoomHooks, type RoomOptions } from './room.ts';
 
 const hooks = () => ({ onChange: vi.fn(), onEmpty: vi.fn(), onRemoved: vi.fn() });
 const rooms: Room[] = [];
@@ -204,9 +204,148 @@ describe('Room', () => {
     solo.startSolo('s1', 2, { mode: 'opposite' });
     expect(() => solo.join('Eve', 's9')).toThrow('roomNotFound');
     const full = newRoom();
-    const a = full.addHuman('A', 's1');
-    for (let i = 0; i < 3; i++) full.addComputer(a.id);
+    full.addHuman('A', 's1');
+    for (const name of ['B', 'C', 'D']) full.addHuman(name, name);
     expect(() => full.join('Eve', 's9')).toThrow('roomFull');
+  });
+});
+
+describe('open rooms and Quick Join', () => {
+  const lobby = (open: boolean, ...names: string[]) => {
+    const room = newRoom();
+    room.open = open;
+    for (const name of names) room.addHuman(name, `${name}-socket`);
+    return room;
+  };
+  const offline = (room: Room, i: number) => room.disconnect(room.players[i].id, room.players[i].socketId);
+
+  it('picks only open lobbies where someone is online and a human can still sit down', () => {
+    const closed = lobby(false, 'Ann');
+    const away = lobby(true, 'Ann');
+    offline(away, 0);
+    const full = lobby(true, 'A', 'B', 'C', 'D');
+    const playing = lobby(true, 'Ann', 'Bo');
+    playing.start(playing.hostId);
+    const finished = lobby(true, 'Ann', 'Bo', 'Cy');
+    finished.start(finished.hostId);
+    finished.game = { ...finished.game!, winner: 0 };
+    expect(pickQuickJoinRoom([closed, away, full, playing, finished])).toBeUndefined();
+
+    const computers = lobby(true, 'Ann');
+    for (let i = 0; i < 3; i++) computers.addComputer(computers.hostId);
+    expect(pickQuickJoinRoom([closed, away, full, playing, finished, computers])).toBe(computers);
+  });
+
+  it('prefers the most humans, then the oldest, and never a room that removed them', () => {
+    const one = lobby(true, 'A');
+    one.addComputer(one.hostId);
+    one.addComputer(one.hostId);
+    const two = lobby(true, 'B', 'C');
+    const twoLater = new Room('DEF456', hooks());
+    twoLater.open = true;
+    twoLater.addHuman('D', 's1');
+    twoLater.addHuman('E', 's2');
+    expect(pickQuickJoinRoom([one, two, twoLater])).toBe(two);
+    expect(pickQuickJoinRoom([one, two, twoLater], new Set([two.code]))).toBe(twoLater);
+  });
+
+  it('lets only the host open or close the room, and tells the table', () => {
+    const h = hooks();
+    const room = newRoom(h);
+    const a = room.addHuman('Ann', 's1');
+    const b = room.addHuman('Bo', 's2');
+    expect(room.view().open).toBe(false);
+    h.onChange.mockClear();
+    room.setOpen(a.id, true);
+    expect(h.onChange).toHaveBeenCalledTimes(1);
+    expect(room.view().open).toBe(true);
+    expect(pickQuickJoinRoom([room])).toBe(room);
+    expect(() => room.setOpen(b.id, false)).toThrow('hostOnly');
+    room.start(a.id);
+    expect(() => room.setOpen(a.id, false)).toThrow('gameAlreadyStarted');
+  });
+
+  it('gives an arriving human the seat of the last computer added, and keeps the level a table of four can play', () => {
+    const room = lobby(true, 'Ann');
+    room.addComputer(room.hostId);
+    room.setOptions(room.hostId, { mode: 'opposite', difficulty: 'expert' });
+    room.addComputer(room.hostId);
+    room.addComputer(room.hostId);
+    room.join('Bo', 's2');
+    expect(room.view().players.map((p) => p.name)).toEqual(['Ann', '1', '2', 'Bo']);
+    expect(room.options.difficulty).toBe('hard');
+    room.join('Cy', 's3');
+    room.join('Di', 's4');
+    expect(room.view().players.map((p) => p.name)).toEqual(['Ann', 'Bo', 'Cy', 'Di']);
+    expect(() => room.join('Ed', 's5')).toThrow('roomFull');
+  });
+
+  it('hands the start to the next human online as soon as the host drops, and does not hand it back', () => {
+    const room = newRoom();
+    const a = room.addHuman('Ann', 's1');
+    room.addComputer(a.id);
+    const b = room.addHuman('Bo', 's2');
+    const c = room.addHuman('Cy', 's3');
+    offline(room, 2); // Bo
+    room.disconnect(a.id, 's1');
+    expect(room.hostId).toBe(c.id);
+    room.join('', 's1b', { id: a.id, secret: a.secret });
+    room.join('', 's2b', { id: b.id, secret: b.secret });
+    expect(room.hostId).toBe(c.id);
+    expect(() => room.start(a.id)).toThrow('hostOnly');
+    room.start(c.id);
+    expect(room.game).not.toBeNull();
+  });
+
+  it('keeps a host with nobody to hand over to, until someone is online first', () => {
+    const room = newRoom();
+    const a = room.addHuman('Ann', 's1');
+    room.disconnect(a.id, 's1');
+    expect(room.hostId).toBe(a.id);
+    room.join('', 's1b', { id: a.id, secret: a.secret });
+    expect(room.hostId).toBe(a.id);
+    room.disconnect(a.id, 's1b');
+    const { player: b } = room.join('Bo', 's2');
+    expect(room.hostId).toBe(b.id);
+  });
+
+  it('passes over an offline heir when the host leaves', () => {
+    const room = lobby(false, 'Ann', 'Bo', 'Cy');
+    const [a, , c] = room.players;
+    offline(room, 1);
+    room.leave(a.id);
+    expect(room.hostId).toBe(c.id);
+  });
+
+  it('takes a player left alone after a game back to the lobby when they ask for a rematch', () => {
+    const room = lobby(true, 'Ann', 'Bo');
+    const [a, b] = room.players;
+    room.start(a.id);
+    room.leave(b.id);
+    expect(room.view().game!.winner).toBe(0); // the result stays up until they ask
+    room.rematch(a.id);
+    expect(room.view()).toMatchObject({ game: null, seats: [], log: [] });
+    expect(pickQuickJoinRoom([room])).toBe(room);
+    room.join('Cy', 's3');
+    room.start(a.id);
+    expect(room.view().seats.map((s) => s.name)).toEqual(['Ann', 'Cy']);
+    expect(room.view().players[0].score).toBe(1);
+  });
+
+  it('does the same when they had already asked and the other player then leaves or stays away', () => {
+    for (const go of [(room: Room, id: string) => room.leave(id), (room: Room, id: string) => {
+      room.disconnect(id, 'Bo-socket');
+      vi.advanceTimersByTime(DISCONNECT_GRACE_MS);
+    }]) {
+      const room = lobby(true, 'Ann', 'Bo');
+      const [a, b] = room.players;
+      room.start(a.id);
+      room.game = { ...room.game!, winner: 1 };
+      room.rematch(a.id);
+      expect(room.view().game).not.toBeNull();
+      go(room, b.id);
+      expect(room.view().game).toBeNull();
+    }
   });
 });
 

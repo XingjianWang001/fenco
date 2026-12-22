@@ -48,6 +48,7 @@ export class Room {
   readonly players: Player[] = [];
   hostId = '';
   options: Options = DEFAULT_OPTIONS;
+  /** Quick Join may bring strangers here; the code and link work either way. */
   open = false;
   solo = false;
   /** Pass and Play: one socket plays every human seat; no clock, and the humans come and go together. */
@@ -68,11 +69,14 @@ export class Room {
     return this.game !== null && this.game.winner === null;
   }
 
+  /** Quick Join can bring someone here: an open lobby where a human is online to play with. Computers don't fill it
+   *  (see addHuman), and a finished game is no place to arrive: a stranger would land on other people's last board. */
   get waitingForPlayers(): boolean {
-    return this.open && !this.solo && !this.running && this.players.length < MAX_SEATS;
+    const humans = this.humans();
+    return this.open && !this.solo && !this.game && humans.length < MAX_SEATS && humans.some((p) => p.connected);
   }
 
-  private humans(): Player[] {
+  humans(): Player[] {
     return this.players.filter((p) => !p.isComputer);
   }
 
@@ -94,10 +98,14 @@ export class Room {
   addHuman(name: string, socketId: string): Player {
     if (!isValidNickname(name)) throw new ClientError('invalidName');
     if (this.running) throw new ClientError('gameAlreadyStarted');
-    if (this.players.length >= MAX_SEATS) throw new ClientError('roomFull');
+    if (this.players.length >= MAX_SEATS) {
+      const computer = this.players.filter((p) => p.isComputer).pop();
+      if (!computer) throw new ClientError('roomFull');
+      this.drop(computer); // computers only keep seats warm: the last one added makes way
+    }
     const player: Player = { id: newId(), name: name.trim(), secret: randomBytes(16).toString('hex'), socketId, isComputer: false, connected: true, score: 0, wantsRematch: false };
     this.players.push(player);
-    if (!this.hostId) this.hostId = player.id;
+    this.handOffHost();
     this.fitLevel();
     this.resetVotes();
     this.changed();
@@ -116,6 +124,7 @@ export class Room {
       }
       clearTimeout(this.graceTimers.get(mine.id));
       this.graceTimers.delete(mine.id);
+      this.handOffHost();
       if (this.running && this.isTurnOf(mine.id) && this.deadline === null) this.scheduleTurn();
       this.changed();
       return { player: mine, previousSocketId };
@@ -149,6 +158,12 @@ export class Room {
     this.requireHost(byId);
     this.options = options;
     this.fitLevel();
+    this.changed();
+  }
+
+  setOpen(byId: string, open: boolean): void {
+    this.requireHost(byId);
+    this.open = open;
     this.changed();
   }
 
@@ -214,8 +229,9 @@ export class Room {
   rematch(byId: string): void {
     if (!this.game || this.running) throw new ClientError('illegalIntent');
     for (const p of this.party(this.find(byId))) p.wantsRematch = true; // one tap on a shared device is everyone's
-    if (this.players.length >= 2 && this.humans().every((p) => p.wantsRematch || !p.connected)) this.begin();
-    else this.changed();
+    if (this.players.length < 2) this.backToLobby();
+    else if (this.humans().every((p) => p.wantsRematch || !p.connected)) return this.begin();
+    this.changed();
   }
 
   playTurn(byId: string, turn: Turn): void {
@@ -237,6 +253,7 @@ export class Room {
     const p = this.players.find((q) => q.id === playerId);
     if (!p || p.socketId !== socketId) return; // an older tab of a player who already came back
     for (const q of this.party(p)) q.connected = false;
+    this.handOffHost();
     if (this.running && this.isTurnOf(p.id) && this.deadline !== null) {
       this.pausedMs = Math.max(0, this.deadline - Date.now());
       this.deadline = null;
@@ -269,6 +286,7 @@ export class Room {
       code: this.code,
       solo: this.solo,
       local: this.local,
+      open: this.open,
       hostId: this.hostId,
       players: this.players.map(({ id, name, isComputer, connected, score, wantsRematch }) => ({ id, name, isComputer, connected, score, wantsRematch })),
       options: this.options,
@@ -295,6 +313,22 @@ export class Room {
     for (const p of this.players) p.wantsRematch = p.isComputer;
   }
 
+  // Only the host can start, so a lobby never waits for one who is gone or offline: the next human online takes over,
+  // and an old host who comes back is an ordinary player. With nobody online the seat of host waits for whoever is first.
+  private handOffHost(): void {
+    const host = this.players.find((p) => p.id === this.hostId);
+    if (host?.connected) return;
+    const next = this.humans().find((p) => p.connected) ?? host ?? this.humans()[0];
+    this.hostId = next.id;
+  }
+
+  /** Everyone else left after the game: a rematch needs new players, and the lobby is where they come in. */
+  private backToLobby(): void {
+    this.game = null;
+    this.seats = [];
+    this.log = [];
+  }
+
   // Takes a player out of the room; in a running game their seat forfeits (pawns leave, walls stay).
   private drop(p: Player): void {
     clearTimeout(this.graceTimers.get(p.id));
@@ -310,13 +344,15 @@ export class Room {
       this.history.push(positionKey(this.game));
       this.afterTurn(wasTurn);
     }
-    this.resetVotes();
     if (!this.humans().length) {
       this.dispose();
       this.hooks.onEmpty(this);
       return;
     }
-    if (this.hostId === p.id) this.hostId = this.humans()[0].id;
+    // They had asked for a rematch and were waiting for the one who just left.
+    if (this.game && !this.running && this.players.length === 1 && this.players[0].wantsRematch) this.backToLobby();
+    this.resetVotes();
+    this.handOffHost();
   }
 
   private apply(turn: Turn, timedOut = false): void {
@@ -426,8 +462,13 @@ function logText(e: LogEntry): string {
   }
 }
 
-/** A public room still waiting for players, for Quick Join. */
-export function pickQuickJoinRoom(rooms: Iterable<Room>): Room | undefined {
-  for (const room of rooms) if (room.waitingForPlayers) return room;
-  return undefined;
+/** Where Quick Join sends someone: the waiting room with the most humans, so tables fill sooner, and the oldest of
+ *  equals (`rooms` come in the order they were made). `removedFrom`: codes of rooms whose host removed this person. */
+export function pickQuickJoinRoom(rooms: Iterable<Room>, removedFrom: ReadonlySet<string> = new Set()): Room | undefined {
+  let best: Room | undefined;
+  for (const room of rooms) {
+    if (!room.waitingForPlayers || removedFrom.has(room.code)) continue;
+    if (!best || room.humans().length > best.humans().length) best = room;
+  }
+  return best;
 }
