@@ -27,6 +27,7 @@
   --ebony: oklch(0.3 0.025 50);
   --vermilion: oklch(0.6 0.17 33);
   --celadon: oklch(0.66 0.08 170);
+  --ebony-wall: oklch(0.2 0.02 50);
   /* Semantic */
   --error: oklch(0.53 0.19 27);
   --focus: oklch(0.55 0.13 250);
@@ -377,10 +378,10 @@ button.add { flex: 1; display: flex; align-items: center; gap: 8px; margin-left:
 .destination:focus-visible { outline: none; stroke: var(--focus); stroke-width: 0.06; }
 @keyframes pop { from { transform: scale(0); } }
 /* A wall is brass until someone owns it; a placed wall is made of its seat's colour, rimmed in a darker shade of it
-   (Ebony, darker than the groove it sits in, takes a maple rim instead). */
+   (Ebony, too close to the groove it sits in, is cut darker than its pawn and rimmed in ivory instead). */
 .wall { --wall: var(--brass); --wall-rim: var(--brass-lo); fill: var(--wall); stroke: var(--wall-rim); stroke-width: 0.03; }
 .wall.seat-ivory { --wall: var(--ivory); --wall-rim: oklch(0.6 0.035 70); }
-.wall.seat-ebony { --wall: var(--ebony); --wall-rim: oklch(0.84 0.06 80); stroke-width: 0.06; }
+.wall.seat-ebony { --wall: var(--ebony-wall); --wall-rim: var(--ivory); stroke-width: 0.06; }
 .wall.seat-vermilion { --wall: var(--vermilion); --wall-rim: oklch(0.43 0.13 33); }
 .wall.seat-celadon { --wall: var(--celadon); --wall-rim: oklch(0.45 0.07 170); }
 .wall.latest { animation: set 360ms var(--ease-out); }

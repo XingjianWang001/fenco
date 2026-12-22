@@ -21,6 +21,7 @@ colors:
   ebony: "oklch(0.3 0.025 50)"
   vermilion: "oklch(0.6 0.17 33)"
   celadon: "oklch(0.66 0.08 170)"
+  ebony-wall: "oklch(0.2 0.02 50)"
   error: "oklch(0.53 0.19 27)"
   focus: "oklch(0.55 0.13 250)"
 typography:
@@ -48,7 +49,7 @@ What this borrows from coup_online's DESIGN.md is the system, not the look: the 
 - **Neutral (the table and its paper):** Linen is the page; Paper holds seats, panels, the controls and inputs; Raised is the segmented track and hovers; Hairline and Divider draw edges. Text is Ink, with Ink-2 and Ink-3 for secondary and tertiary text. All of these are warm (hue 50–85): there is no neutral grey anywhere.
 - **Board materials:** Walnut frames the board and marks whose turn it is on a seat; Groove is the channel between cells; Maple is the cells. Walnut-lo is the serif title colour.
 - **Brass:** the wall as an idea (the rules pictures, the wall glyph and pip, the entry mark, the touch crosshair, and any placed wall whose owner the record doesn't name), the one primary button (a Brass-hi → Brass → Brass-lo gradient with a 1px light top edge), the winner's ring, the focus border of an input, your own goal outline, and the centre goal.
-- **Pawn identities:** Ivory, Ebony, Vermilion and Celadon belong to seats 1–4 in join order. They appear only on that seat's pawn, its goal edge (every square tinted; a corner square shared by two goal edges is split along its diagonal; in centre mode the start square is tinted instead), its swatch and the walls it placed, never on buttons or text. A placed wall is filled with its seat's colour and rimmed in a darker shade of it; Ebony, darker than the groove it sits in, takes a light maple rim instead. Your own wall preview is your colour at 90% with a dashed edge, so it reads as yours and only the dashes say it isn't down; an illegal one empties to a dashed Error outline, so a Vermilion seat's own wall never reads as an error.
+- **Pawn identities:** Ivory, Ebony, Vermilion and Celadon belong to seats 1–4 in join order. They appear only on that seat's pawn, its goal edge (every square tinted; a corner square shared by two goal edges is split along its diagonal; in centre mode the start square is tinted instead), its swatch and the walls it placed, never on buttons or text. A placed wall is filled with its seat's colour and rimmed in a darker shade of it; Ebony, too close to the groove it sits in, is cut darker than its pawn and rimmed in Ivory instead. Your own wall preview is your colour at 90% with a dashed edge, so it reads as yours and only the dashes say it isn't down; an illegal one empties to a dashed Error outline, so a Vermilion seat's own wall never reads as an error.
 - **Semantic:** Error for errors, an illegal wall preview and your last 10 seconds. Focus (a cool blue, the one cold colour) is reserved for keyboard focus rings, so focus never reads as brass.
 
 ### Named Rules

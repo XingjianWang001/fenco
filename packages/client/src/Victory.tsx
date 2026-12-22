@@ -37,7 +37,7 @@ export function victoryWords(room: RoomView, t: Strings): { headline: string; na
 export const HEX = {
   linen: '#f6efe3', paper: '#fdfaf3', hairline: '#d7c8b6', ink: '#39261b', 'ink-2': '#675345',
   walnut: '#7d4e33', 'walnut-lo': '#5e3722', groove: '#67432e', maple: '#d9b385', 'maple-hi': '#e2c69b', 'brass-lo': '#a56c26', brass: '#d6a044',
-  ivory: '#faf5e8', ebony: '#382a23', vermilion: '#d24f36', celadon: '#5ca28b',
+  ivory: '#faf5e8', ebony: '#382a23', vermilion: '#d24f36', celadon: '#5ca28b', 'ebony-wall': '#1e130e',
 };
 const SERIF = "'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif";
 const SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Roboto, sans-serif";
@@ -67,7 +67,7 @@ const CSS = `
 .victory .pawn.winner .pawn-body { stroke: ${HEX['brass-lo']}; stroke-opacity: 1; stroke-width: 0.08; }
 ${SEAT_COLORS.map((c) => `.victory .wall.seat-${c}, .victory .goal-tint.seat-${c}, .victory .home.seat-${c}, .victory .swatch.seat-${c}, .victory .seat-${c} .pawn-body { fill: ${HEX[c]}; }`).join('\n')}
 .victory .wall.seat-ivory { stroke: #8e7d6a; }
-.victory .wall.seat-ebony { stroke: #dfc79f; stroke-width: 0.06; }
+.victory .wall.seat-ebony { fill: ${HEX['ebony-wall']}; stroke: ${HEX.ivory}; stroke-width: 0.06; }
 .victory .wall.seat-vermilion { stroke: #892c1a; }
 .victory .wall.seat-celadon { stroke: #25624f; }
 .victory .swatch { stroke: #aa9c8a; stroke-width: 2; }
