@@ -6,9 +6,9 @@ import { Entry, FilingFooter, type Filing } from './Entry.tsx';
 import { Game } from './Game.tsx';
 import { initialLocale, saveLocale, strings, type Locale } from './i18n.ts';
 import { Lobby } from './Lobby.tsx';
+import { lockScroll } from './scrollLock.ts';
 import { Replay } from './Log.tsx';
 import { GoalPicture, Icon, Mini } from './Pictures.tsx';
-import { lockScroll } from './scrollLock.ts';
 import { connect, onMessage, send as sendIntent, SESSION_KEY, SESSION_TTL_MS, store, stored, type Session } from './socket.ts';
 import { playMove, playTurn, playWall, playWin, setSoundOn, soundOn } from './sound.ts';
 
